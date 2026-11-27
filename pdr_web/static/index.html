@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f35">
+  <title>Практика ПДР — пробний іспит</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="Практика ПДР, головна">ПДР<span>практика</span></a>
+      <span id="source-label" class="source-label">Тренажер теоретичного іспиту</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="welcome" class="welcome">
+      <div class="eyebrow">ПРОБНИЙ ІСПИТ</div>
+      <h1>Перевір знання правил<br><em>у темпі справжнього іспиту.</em></h1>
+      <p class="intro">20 питань, 20 хвилин. Після відповіді побачиш правильний варіант і пояснення з посиланням на ПДР.</p>
+      <div class="exam-facts" aria-label="Умови іспиту">
+        <div><strong>20</strong><span>питань</span></div>
+        <div><strong>20:00</strong><span>хвилин</span></div>
+        <div><strong>2</strong><span>допустимі помилки</span></div>
+      </div>
+      <button id="start-button" class="primary-button" type="button">Почати іспит</button>
+      <p id="welcome-status" class="subtle" role="status"></p>
+    </section>
+
+    <section id="exam" class="exam hidden" aria-label="Пробний іспит">
+      <div class="exam-head">
+        <div>
+          <div class="eyebrow">ПРОБНИЙ ІСПИТ</div>
+          <h1>Білет <span id="question-position">1 з 20</span></h1>
+        </div>
+        <div class="timer-box" aria-live="off"><span>ЗАЛИШИЛОСЯ</span><strong id="timer">20:00</strong></div>
+      </div>
+      <div class="exam-layout">
+        <aside class="navigation-card" aria-label="Навігація по питаннях">
+          <div class="aside-title">Питання</div>
+          <div id="question-nav" class="question-nav"></div>
+          <div class="legend"><span class="legend-done"></span>Відповів <span class="legend-current"></span>Поточне</div>
+          <div class="scoreline"><span>Відповіді <b id="answered-count">0/20</b></span><span>Помилки <b id="mistakes-count">0/2</b></span></div>
+          <button id="finish-button" class="text-button" type="button">Завершити достроково</button>
+        </aside>
+        <article class="question-card">
+          <div id="question-topic" class="question-topic"></div>
+          <h2 id="question-text"></h2>
+          <div id="question-images" class="question-images"></div>
+          <div id="options" class="options" role="group" aria-label="Варіанти відповіді"></div>
+          <div id="feedback" class="feedback hidden" role="status"></div>
+          <div class="question-actions"><button id="next-button" class="secondary-button" type="button">Наступне питання</button></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="result" class="result hidden">
+      <div class="eyebrow">РЕЗУЛЬТАТ</div>
+      <h1 id="result-title"></h1>
+      <p id="result-summary" class="intro"></p>
+      <button id="again-button" class="primary-button" type="button">Пройти ще один білет</button>
+      <h2 class="review-heading">Розбір питань</h2>
+      <div id="review-list" class="review-list"></div>
+    </section>
+    <p id="global-error" class="global-error hidden" role="alert"></p>
+  </main>
+
+  <footer class="shell footer">Навчальний тренажер. Результат не є результатом державного іспиту.</footer>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

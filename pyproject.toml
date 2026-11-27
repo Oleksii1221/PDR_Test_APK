@@ -1,0 +1,16 @@
+[project]
+name = "pdr-test-web"
+version = "0.1.0"
+description = "Practice Ukrainian driver theory exams"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+
+[project.optional-dependencies]
+test = ["httpx>=0.27,<1"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pdr_web"]
