@@ -1,0 +1,185 @@
+"""Read scanned HSC answer tables with grid-aware OCR.
+
+The source PDF uses paired rows: question numbers, then answer-option numbers.
+Grid detection keeps the OCR inside individual cells and makes the result
+checkable against the independently extracted question PDF.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+import csv
+from dataclasses import dataclass
+from io import StringIO
+from pathlib import Path
+import shutil
+import subprocess
+
+import numpy as np
+from PIL import Image
+import pypdfium2 as pdfium
+
+
+@dataclass
+class TablePage:
+    page: int
+    rows: list[list[int | None]]
+    horizontal_lines: list[int]
+    vertical_lines: list[int]
+
+
+def _runs(indices: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    if not len(indices):
+        return []
+    runs: list[tuple[int, int]] = []
+    start = previous = int(indices[0])
+    for raw in indices[1:]:
+        current = int(raw)
+        if current - previous > gap:
+            runs.append((start, previous))
+            start = current
+        previous = current
+    runs.append((start, previous))
+    return runs
+
+
+def _longest_grid_chain(candidates: list[int]) -> list[int]:
+    chains: list[list[int]] = []
+    for current in candidates:
+        parents = [chain for chain in chains if 43 <= current - chain[-1] <= 75]
+        best = max(parents, key=len) if parents else []
+        chains.append([*best, current])
+    return max(chains, key=len, default=[])
+
+
+def detect_grid(image: np.ndarray) -> tuple[list[int], list[int]]:
+    """Find the eight answer columns and the printed table row boundaries."""
+    height, width = image.shape
+    horizontal_ink = image < 245
+    left, right = int(width * 0.12), int(width * 0.67)
+    horizontal_score = horizontal_ink[:, left:right].sum(axis=1)
+    threshold = max(450, int(horizontal_score.max() * 0.42))
+    horizontal_candidates = [
+        int((start + end) / 2)
+        for start, end in _runs(np.flatnonzero(horizontal_score > threshold), gap=4)
+    ]
+    horizontal = _longest_grid_chain(horizontal_candidates)
+    if len(horizontal) < 10:
+        raise ValueError(f"Answer table grid has only {len(horizontal)} row lines")
+
+    vertical_ink = image[horizontal[0] : horizontal[-1], :] < 220
+    vertical_score = vertical_ink.sum(axis=0)
+    vertical_threshold = max(int(vertical_score.max() * 0.65), int(height * 0.12))
+    vertical_candidates = [
+        start + int(np.argmax(vertical_score[start : end + 1]))
+        for start, end in _runs(
+            np.flatnonzero(vertical_score > vertical_threshold), gap=18
+        )
+    ]
+    # Left columns hold section names and row labels. The rightmost nine grid
+    # lines delimit exactly eight numeric cells.
+    vertical = vertical_candidates[-9:]
+    if len(vertical) != 9 or any(
+        not 95 <= next_line - line <= 175
+        for line, next_line in zip(vertical, vertical[1:])
+    ):
+        raise ValueError(f"Answer table has unexpected column lines: {vertical_candidates}")
+    return horizontal, vertical
+
+
+def _tesseract_path(explicit: str | Path | None) -> str:
+    if explicit:
+        path = Path(explicit)
+        if not path.is_file():
+            raise FileNotFoundError(f"Tesseract not found: {path}")
+        return str(path)
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    default = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+    if default.is_file():
+        return str(default)
+    raise FileNotFoundError("Tesseract OCR is required; pass --tesseract PATH")
+
+
+def read_table_page(
+    image: np.ndarray,
+    page_number: int,
+    tesseract: str | Path | None = None,
+) -> TablePage:
+    horizontal, vertical = detect_grid(image)
+    left, right = vertical[0], vertical[-1]
+    top, bottom = horizontal[0], horizontal[-1]
+    cleaned = np.where(image[top:bottom, left:right] < 220, 0, 255).astype(np.uint8)
+    for line in vertical:
+        local = line - left
+        cleaned[:, max(0, local - 10) : min(cleaned.shape[1], local + 11)] = 255
+    for line in horizontal:
+        local = line - top
+        cleaned[max(0, local - 7) : min(cleaned.shape[0], local + 8), :] = 255
+
+    # stdin/stdout avoids temporary OCR images and keeps source PDFs untouched.
+    image_buffer = StringIO()
+    from io import BytesIO
+
+    encoded = BytesIO()
+    Image.fromarray(cleaned).save(encoded, format="PNG")
+    result = subprocess.run(
+        [
+            _tesseract_path(tesseract),
+            "stdin",
+            "stdout",
+            "--psm",
+            "6",
+            "-l",
+            "eng",
+            "-c",
+            "tessedit_char_whitelist=0123456789",
+            "tsv",
+        ],
+        input=encoded.getvalue(),
+        capture_output=True,
+        check=True,
+    )
+    image_buffer.write(result.stdout.decode("utf-8-sig"))
+    image_buffer.seek(0)
+
+    cells: list[list[list[tuple[int, str]]]] = [
+        [[] for _ in range(8)] for _ in range(len(horizontal) - 1)
+    ]
+    for token in csv.DictReader(image_buffer, delimiter="\t"):
+        value = token["text"].strip()
+        if not value or not value.isdigit():
+            continue
+        x = left + int(token["left"]) + int(token["width"]) // 2
+        y = top + int(token["top"]) + int(token["height"]) // 2
+        column = bisect_right(vertical, x) - 1
+        row = bisect_right(horizontal, y) - 1
+        if 0 <= row < len(cells) and 0 <= column < 8:
+            cells[row][column].append((x, value))
+
+    rows: list[list[int | None]] = []
+    for cells_in_row in cells:
+        row_values: list[int | None] = []
+        for cell in cells_in_row:
+            combined = "".join(value for _, value in sorted(cell))
+            row_values.append(int(combined) if combined else None)
+        rows.append(row_values)
+    return TablePage(page_number, rows, horizontal, vertical)
+
+
+def extract_answer_tables(
+    pdf_path: str | Path,
+    tesseract: str | Path | None = None,
+    *,
+    max_pages: int | None = None,
+) -> list[TablePage]:
+    tables: list[TablePage] = []
+    with pdfium.PdfDocument(str(pdf_path)) as pdf:
+        count = len(pdf) if max_pages is None else min(len(pdf), max_pages)
+        for page_index in range(count):
+            image = np.asarray(
+                pdf[page_index].render(scale=300 / 72).to_pil().convert("L")
+            )
+            tables.append(read_table_page(image, page_index + 1, tesseract))
+    return tables

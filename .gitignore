@@ -2,3 +2,6 @@
 /sources/
 /build/
 /.gradle/
+/.venv/
+__pycache__/
+*.py[cod]

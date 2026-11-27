@@ -1,0 +1,169 @@
+"""Command line entry point for creating reviewable PDF import candidates."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from dataclasses import asdict
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import pypdfium2 as pdfium
+
+from .answers import extract_answer_tables
+from .fetch import SOURCE_PAGE, fetch_current_sources
+from .questions import Question, extract_questions
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _check_questions(questions: list[Question]) -> list[str]:
+    errors: list[str] = []
+    counts = Counter(question.id for question in questions)
+    for key, count in counts.items():
+        if count != 1:
+            errors.append(f"Duplicate question ID {key}: {count}")
+    for question in questions:
+        if not question.text.strip():
+            errors.append(f"Empty question text: {question.id}")
+        if not 2 <= len(question.options) <= 8:
+            errors.append(f"Unexpected option count: {question.id}: {len(question.options)}")
+        actual = [option.number for option in question.options]
+        expected = list(range(1, len(actual) + 1))
+        if actual != expected:
+            errors.append(f"Option sequence: {question.id}: {actual}")
+        if any(not option.text.strip() for option in question.options):
+            errors.append(f"Empty option text: {question.id}")
+    return errors
+
+
+def _export_illustrations(
+    pdf_path: Path, questions: list[Question], output_dir: Path
+) -> dict[str, list[str]]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    by_page: dict[int, list[tuple[Question, list]]] = {}
+    for question in questions:
+        groups: dict[int, list] = {}
+        for illustration in question.illustrations:
+            groups.setdefault(illustration.page, []).append(illustration)
+        for page, illustrations in groups.items():
+            by_page.setdefault(page, []).append((question, illustrations))
+
+    paths: dict[str, list[str]] = {}
+    with pdfium.PdfDocument(str(pdf_path)) as pdf:
+        for page_number, entries in by_page.items():
+            scale = 2
+            rendered = pdf[page_number - 1].render(scale=scale).to_pil().convert("RGB")
+            for question, illustrations in entries:
+                box = (
+                    max(0, int(min(item.x0 for item in illustrations) * scale) - 4),
+                    max(0, int(min(item.top for item in illustrations) * scale) - 4),
+                    min(rendered.width, int(max(item.x1 for item in illustrations) * scale) + 4),
+                    min(rendered.height, int(max(item.bottom for item in illustrations) * scale) + 4),
+                )
+                if box[2] <= box[0] or box[3] <= box[1]:
+                    raise ValueError(f"Invalid illustration box for {question.id}")
+                filename = f"{question.section.replace('.', '_')}-{question.number}-p{page_number}.webp"
+                rendered.crop(box).save(output_dir / filename, "WEBP", quality=88)
+                paths.setdefault(question.id, []).append(f"illustrations/{filename}")
+    return paths
+
+
+def _write_json(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def import_questions(pdf_path: Path, output_dir: Path, images: bool) -> int:
+    questions = extract_questions(pdf_path)
+    errors = _check_questions(questions)
+    image_paths = (
+        _export_illustrations(pdf_path, questions, output_dir / "illustrations")
+        if images and not errors
+        else {}
+    )
+    records = []
+    for question in questions:
+        record = asdict(question)
+        record["id"] = question.id
+        record["image_paths"] = image_paths.get(question.id, [])
+        records.append(record)
+    _write_json(
+        output_dir / "questions-candidate.json",
+        {
+            "schema_version": 1,
+            "status": "unverified",
+            "source_sha256": _sha256(pdf_path),
+            "question_count": len(questions),
+            "questions": records,
+        },
+    )
+    _write_json(
+        output_dir / "questions-report.json",
+        {
+            "question_count": len(questions),
+            "section_count": len({question.section for question in questions}),
+            "questions_with_images": sum(bool(question.illustrations) for question in questions),
+            "errors": errors,
+        },
+    )
+    print(f"Extracted {len(questions)} questions; validation errors: {len(errors)}")
+    return 1 if errors else 0
+
+
+def import_answers(pdf_path: Path, output_dir: Path, tesseract: str | None) -> int:
+    tables = extract_answer_tables(pdf_path, tesseract)
+    _write_json(
+        output_dir / "answers-ocr-candidate.json",
+        {
+            "schema_version": 1,
+            "status": "unverified",
+            "source_sha256": _sha256(pdf_path),
+            "pages": [asdict(table) for table in tables],
+        },
+    )
+    filled = sum(value is not None for table in tables for row in table.rows for value in row)
+    print(f"OCR read {len(tables)} pages and {filled} numeric cells; review required")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    question_parser = subparsers.add_parser("questions", help="Extract question PDF")
+    question_parser.add_argument("pdf", type=Path)
+    question_parser.add_argument("--out", type=Path, default=Path("build/import"))
+    question_parser.add_argument("--images", action="store_true")
+    answer_parser = subparsers.add_parser("answers", help="OCR scanned answer PDF")
+    answer_parser.add_argument("pdf", type=Path)
+    answer_parser.add_argument("--out", type=Path, default=Path("build/import"))
+    answer_parser.add_argument("--tesseract")
+    fetch_parser = subparsers.add_parser("fetch", help="Download current official source PDFs")
+    fetch_parser.add_argument("--out", type=Path, default=Path("sources/official"))
+    fetch_parser.add_argument("--page-url", default=SOURCE_PAGE)
+    args = parser.parse_args(argv)
+    if args.command != "fetch" and not args.pdf.is_file():
+        parser.error(f"PDF not found: {args.pdf}")
+    try:
+        if args.command == "questions":
+            return import_questions(args.pdf, args.out, args.images)
+        if args.command == "answers":
+            return import_answers(args.pdf, args.out, args.tesseract)
+        manifest = fetch_current_sources(args.out, args.page_url)
+        print(f"Downloaded source snapshot {manifest['version']}")
+        return 0
+    except (OSError, ValueError) as error:
+        print(f"Import failed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
