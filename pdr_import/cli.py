@@ -14,6 +14,7 @@ import pypdfium2 as pdfium
 
 from .answers import extract_answer_tables
 from .fetch import SOURCE_PAGE, fetch_current_sources
+from .package import build_package
 from .questions import Question, extract_questions
 
 
@@ -149,18 +150,36 @@ def main(argv: list[str] | None = None) -> int:
     fetch_parser = subparsers.add_parser("fetch", help="Download current official source PDFs")
     fetch_parser.add_argument("--out", type=Path, default=Path("sources/official"))
     fetch_parser.add_argument("--page-url", default=SOURCE_PAGE)
+    package_parser = subparsers.add_parser("package", help="Build dataset from reviewed answers and explanations")
+    package_parser.add_argument("--candidate", type=Path, required=True)
+    package_parser.add_argument("--questions-pdf", type=Path, required=True)
+    package_parser.add_argument("--answers-pdf", type=Path, required=True)
+    package_parser.add_argument("--reviewed-answers", type=Path, required=True)
+    package_parser.add_argument("--explanations", type=Path, required=True)
+    package_parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.command != "fetch" and not args.pdf.is_file():
+    if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
     try:
         if args.command == "questions":
             return import_questions(args.pdf, args.out, args.images)
         if args.command == "answers":
             return import_answers(args.pdf, args.out, args.tesseract)
+        if args.command == "package":
+            package = build_package(
+                args.candidate,
+                args.questions_pdf,
+                args.answers_pdf,
+                args.reviewed_answers,
+                args.explanations,
+                args.out,
+            )
+            print(f"Built reviewed package {package['dataset_version']} with {package['question_count']} questions")
+            return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")
         return 0
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"Import failed: {error}", file=sys.stderr)
         return 1
 

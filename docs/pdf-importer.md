@@ -33,3 +33,31 @@ Outputs in `build/import/`:
 On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The scanned answer pass recovered only part of the numeric cells; low-contrast pages and the digit `1` remain ambiguous. No released dataset or website should use this raw OCR output as correct answers. The next importer stage must reconcile every `section + question number` with exactly one answer, check its option range, compare new versions, and stop publication on any unresolved cell or changed answer.
 
 The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
+
+## Build a site dataset after review
+
+The raw OCR file is never accepted as an answer key. Prepare two UTF-8 CSV files with one row for every question ID (for example `1:1`):
+
+```csv
+id,correct_option,source_page,reviewed_by
+1:1,3,1,Reviewer name
+```
+
+```csv
+id,explanation,pdr_references
+1:1,Why this option is correct,1.1
+```
+
+`source_page` is the page of the official answer PDF, and `reviewed_by` records who checked the scan. The second CSV contains original explanations and references to the relevant PDR provisions. CSV quoting is required when a field contains a comma. The example values above illustrate the format; they are **not** an answer or explanation for question `1:1`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli package `
+  --candidate build\import\questions-candidate.json `
+  --questions-pdf sources\hsc-2025-10-29-225\questions.pdf `
+  --answers-pdf sources\hsc-2025-10-29-225\answers.pdf `
+  --reviewed-answers sources\reviewed-answers.csv `
+  --explanations sources\explanations.csv `
+  --out build\packages\hsc-reviewed
+```
+
+The command requires complete, unique question IDs, a correct option within each question's choices, an answer-source page inside the official PDF, a reviewer, an explanation, and a PDR reference. It verifies the question PDF hash against the extraction candidate, copies illustrations, and writes `dataset.json` only after validation. It refuses to overwrite an existing package. Its `reviewed_package` status means the supplied CSV files passed structural checks; the program cannot confirm that a reviewer read the scan or that an explanation is legally accurate. Keep review CSV files outside the public repository until their contents have been checked and publication rights are resolved.
