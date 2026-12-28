@@ -6,6 +6,7 @@ This module reports that failure and leaves the previous source snapshot intact.
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -111,7 +112,7 @@ def fetch_current_sources(destination: Path, page_url: str = SOURCE_PAGE) -> dic
         if not data.startswith(b"%PDF-"):
             raise ValueError(f"Not a PDF: {url}")
         hashes[kind] = hashlib.sha256(data).hexdigest()
-        with pdfium.PdfDocument(data) as document:
+        with closing(pdfium.PdfDocument(data)) as document:
             page_counts[kind] = len(document)
         if page_counts[kind] < 1:
             raise ValueError(f"Empty PDF: {url}")

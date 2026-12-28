@@ -10,11 +10,8 @@ from pdr_import.package import build_package
 
 
 class _Pdf:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
+    def close(self):
+        pass
 
     def __len__(self):
         return 2

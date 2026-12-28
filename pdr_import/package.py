@@ -7,6 +7,7 @@ prove that a human transcribed the scanned answer PDF correctly.
 from __future__ import annotations
 
 import csv
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -90,7 +91,7 @@ def build_package(
     _assert_same_ids("Reviewed answers", set(by_id), set(answers))
     _assert_same_ids("Explanations", set(by_id), set(explanations))
 
-    with pdfium.PdfDocument(str(answers_pdf)) as answer_document:
+    with closing(pdfium.PdfDocument(str(answers_pdf))) as answer_document:
         answer_page_count = len(answer_document)
     images: dict[str, Path] = {}
     records = []

@@ -19,6 +19,11 @@ Tesseract can be passed explicitly with `--tesseract` if it is not on `PATH`. Th
 .\.venv\Scripts\python.exe -m pdr_import.cli fetch
 .\.venv\Scripts\python.exe -m pdr_import.cli questions sources\official\<version>\questions.pdf --out build\import --images
 .\.venv\Scripts\python.exe -m pdr_import.cli answers sources\official\<version>\answers.pdf --out build\import
+.\.venv\Scripts\python.exe -m pdr_import.cli map-answers `
+  --questions build\import\questions-candidate.json `
+  --ocr build\import\answers-ocr-candidate.json `
+  --answers-pdf sources\official\<version>\answers.pdf `
+  --out build\import
 ```
 
 The fetch command reads the current links from the HSC page, validates both PDFs, stores an immutable hash-named snapshot, and updates `sources/official/current.json` last. The server currently returns HTTP 403 to command-line requests from this machine. In that case the command exits with an error and does not change the active snapshot. The two official PDFs can also be supplied as local files to the import commands.
@@ -29,8 +34,10 @@ Outputs in `build/import/`:
 - `illustrations/`: rendered question images when `--images` is used.
 - `questions-report.json`: structural checks, counts, and errors.
 - `answers-ocr-candidate.json`: raw recognized table cells with page and grid coordinates. **It is not a verified answer key.**
+- `answers-mapped-candidate.json`: one proposed answer-table cell per question ID, plus OCR suggestions and uncertainty flags. It remains unverified.
+- `answers-review-worksheet.csv`: question ID, proposed answer, scan page/row/column, and uncertainty flags for human review. It cannot be passed directly to `package`.
 
-On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The scanned answer pass recovered only part of the numeric cells; low-contrast pages and the digit `1` remain ambiguous. No released dataset or website should use this raw OCR output as correct answers. The next importer stage must reconcile every `section + question number` with exactly one answer, check its option range, compare new versions, and stop publication on any unresolved cell or changed answer.
+On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2059 in-range answer digits; the other 273 have no usable OCR answer. The scan is skewed, and even in-range OCR suggestions can be wrong or assigned to the wrong cell. No released dataset or website should use this candidate as a correct answer key. A reviewer must check the scan and provide a complete reviewed CSV. Future versions must be compared against the previous reviewed version before publication.
 
 The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
 

@@ -8,6 +8,7 @@ checkable against the independently extracted question PDF.
 from __future__ import annotations
 
 from bisect import bisect_right
+from contextlib import closing
 import csv
 from dataclasses import dataclass
 from io import StringIO
@@ -26,6 +27,7 @@ class TablePage:
     rows: list[list[int | None]]
     horizontal_lines: list[int]
     vertical_lines: list[int]
+    local_vertical_lines: list[list[int]]
 
 
 def _runs(indices: np.ndarray, gap: int) -> list[tuple[int, int]]:
@@ -49,7 +51,14 @@ def _longest_grid_chain(candidates: list[int]) -> list[int]:
         parents = [chain for chain in chains if 43 <= current - chain[-1] <= 75]
         best = max(parents, key=len) if parents else []
         chains.append([*best, current])
-    return max(chains, key=len, default=[])
+    chain = max(chains, key=len, default=[])
+    # A page can have a short vertical gap inside its table. The strict chain
+    # finds the real grid start (avoiding title rules on page one); only then
+    # extend downward across slightly wider gaps.
+    for current in candidates:
+        if chain and 43 <= current - chain[-1] <= 100:
+            chain.append(current)
+    return chain
 
 
 def detect_grid(image: np.ndarray) -> tuple[list[int], list[int]]:
@@ -87,6 +96,45 @@ def detect_grid(image: np.ndarray) -> tuple[list[int], list[int]]:
     return horizontal, vertical
 
 
+def detect_local_vertical_lines(
+    image: np.ndarray, horizontal: list[int], vertical: list[int]
+) -> list[list[int]]:
+    """Track skewed grid lines per row, interpolating occasional faint lines."""
+    observations: list[list[int | None]] = []
+    offsets: list[int | None] = []
+    for row in range(len(horizontal) - 1):
+        y0, y1 = horizontal[row] + 8, horizontal[row + 1] - 8
+        found: list[int | None] = []
+        for approximate in vertical:
+            x0 = max(0, approximate - 18)
+            x1 = min(image.shape[1], approximate + 19)
+            score = (image[y0:y1, x0:x1] < 180).sum(axis=0)
+            found.append(
+                x0 + int(score.argmax())
+                if len(score) and int(score.max()) >= max(10, int((y1 - y0) * 0.3))
+                else None
+            )
+        observations.append(found)
+        shifts = [position - approximate for position, approximate in zip(found, vertical) if position is not None]
+        offsets.append(int(np.median(shifts)) if shifts else None)
+    known = [(row, offset) for row, offset in enumerate(offsets) if offset is not None]
+    if not known:
+        raise ValueError("Could not track any vertical answer grid lines")
+    local_rows: list[list[int]] = []
+    for row, found in enumerate(observations):
+        shift = offsets[row]
+        if shift is None:
+            shift = min(known, key=lambda item: abs(item[0] - row))[1]
+        lines = [
+            position if position is not None and abs(position - approximate - shift) <= 8 else approximate + shift
+            for position, approximate in zip(found, vertical)
+        ]
+        if any(not 95 <= end - start <= 175 for start, end in zip(lines, lines[1:])):
+            lines = [approximate + shift for approximate in vertical]
+        local_rows.append(lines)
+    return local_rows
+
+
 def _tesseract_path(explicit: str | Path | None) -> str:
     if explicit:
         path = Path(explicit)
@@ -108,12 +156,16 @@ def read_table_page(
     tesseract: str | Path | None = None,
 ) -> TablePage:
     horizontal, vertical = detect_grid(image)
-    left, right = vertical[0], vertical[-1]
+    local_lines = detect_local_vertical_lines(image, horizontal, vertical)
+    left = max(0, min(lines[0] for lines in local_lines) - 5)
+    right = min(image.shape[1], max(lines[-1] for lines in local_lines) + 5)
     top, bottom = horizontal[0], horizontal[-1]
     cleaned = np.where(image[top:bottom, left:right] < 220, 0, 255).astype(np.uint8)
-    for line in vertical:
-        local = line - left
-        cleaned[:, max(0, local - 10) : min(cleaned.shape[1], local + 11)] = 255
+    for row, lines in enumerate(local_lines):
+        y0, y1 = horizontal[row] - top, horizontal[row + 1] - top
+        for line in lines:
+            local = line - left
+            cleaned[y0:y1, max(0, local - 3) : min(cleaned.shape[1], local + 4)] = 255
     for line in horizontal:
         local = line - top
         cleaned[max(0, local - 7) : min(cleaned.shape[0], local + 8), :] = 255
@@ -153,8 +205,8 @@ def read_table_page(
             continue
         x = left + int(token["left"]) + int(token["width"]) // 2
         y = top + int(token["top"]) + int(token["height"]) // 2
-        column = bisect_right(vertical, x) - 1
         row = bisect_right(horizontal, y) - 1
+        column = bisect_right(local_lines[row], x) - 1 if 0 <= row < len(local_lines) else -1
         if 0 <= row < len(cells) and 0 <= column < 8:
             cells[row][column].append((x, value))
 
@@ -165,7 +217,7 @@ def read_table_page(
             combined = "".join(value for _, value in sorted(cell))
             row_values.append(int(combined) if combined else None)
         rows.append(row_values)
-    return TablePage(page_number, rows, horizontal, vertical)
+    return TablePage(page_number, rows, horizontal, vertical, local_lines)
 
 
 def extract_answer_tables(
@@ -175,7 +227,7 @@ def extract_answer_tables(
     max_pages: int | None = None,
 ) -> list[TablePage]:
     tables: list[TablePage] = []
-    with pdfium.PdfDocument(str(pdf_path)) as pdf:
+    with closing(pdfium.PdfDocument(str(pdf_path))) as pdf:
         count = len(pdf) if max_pages is None else min(len(pdf), max_pages)
         for page_index in range(count):
             image = np.asarray(

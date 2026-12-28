@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import closing
 from dataclasses import asdict
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +16,7 @@ import pypdfium2 as pdfium
 
 from .answers import extract_answer_tables
 from .fetch import SOURCE_PAGE, fetch_current_sources
+from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
 
@@ -59,7 +62,7 @@ def _export_illustrations(
             by_page.setdefault(page, []).append((question, illustrations))
 
     paths: dict[str, list[str]] = {}
-    with pdfium.PdfDocument(str(pdf_path)) as pdf:
+    with closing(pdfium.PdfDocument(str(pdf_path))) as pdf:
         for page_number, entries in by_page.items():
             scale = 2
             rendered = pdf[page_number - 1].render(scale=scale).to_pil().convert("RGB")
@@ -157,6 +160,11 @@ def main(argv: list[str] | None = None) -> int:
     package_parser.add_argument("--reviewed-answers", type=Path, required=True)
     package_parser.add_argument("--explanations", type=Path, required=True)
     package_parser.add_argument("--out", type=Path, required=True)
+    map_parser = subparsers.add_parser("map-answers", help="Map scanned answer cells to question IDs for review")
+    map_parser.add_argument("--questions", type=Path, required=True)
+    map_parser.add_argument("--ocr", type=Path, required=True)
+    map_parser.add_argument("--answers-pdf", type=Path, required=True)
+    map_parser.add_argument("--out", type=Path, default=Path("build/import"))
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -175,6 +183,23 @@ def main(argv: list[str] | None = None) -> int:
                 args.out,
             )
             print(f"Built reviewed package {package['dataset_version']} with {package['question_count']} questions")
+            return 0
+        if args.command == "map-answers":
+            mapping = map_answers(args.questions, args.ocr, args.answers_pdf)
+            args.out.mkdir(parents=True, exist_ok=True)
+            _write_json(args.out / "answers-mapped-candidate.json", mapping)
+            with (args.out / "answers-review-worksheet.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["id", "candidate_option", "source_page", "source_row", "source_column", "flags"])
+                for item in mapping["answers"]:
+                    writer.writerow(
+                        [item["id"], item["candidate_option"] or "", item["source_page"],
+                         item["source_row"], item["source_column"], ";".join(item["flags"])]
+                    )
+            print(
+                f"Mapped {mapping['question_count']} questions; "
+                f"{mapping['candidate_answer_count']} OCR answer suggestions; all require review"
+            )
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")
