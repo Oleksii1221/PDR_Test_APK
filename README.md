@@ -44,4 +44,25 @@ Open `http://127.0.0.1:8000`. The site refuses an unverified question candidate.
 
 For an interface preview, run `python tools/create_demo_dataset.py` and point `PDR_DATASET_PATH` to `data/demo/dataset.json`. Every question and explanation in that dataset is explicitly marked as synthetic. The demo file stays outside Git.
 
+On Windows, after installing the dependencies above, the preview can be started with:
+
+```powershell
+.\scripts\run-preview.ps1 -Demo
+```
+
+The preview binds only to `127.0.0.1:8000`; press Ctrl+C in that terminal to stop it. Use `-DatasetPath C:\path\to\reviewed-package\dataset.json` for a complete reviewed package. Both modes keep accounts and exam attempts in ignored `data/preview.sqlite3`. Create a local login with `.\.venv\Scripts\python.exe -m pdr_web.admin --database data\preview.sqlite3 create student@example.com --days 30` in another terminal.
+
+## Host with Docker Compose
+
+The included `Dockerfile` and `compose.yaml` keep the database and versioned packages under `./data`, outside Git. Install Docker Compose on the chosen host. First copy a **complete reviewed package**, including its `illustrations` directory, to `data/incoming/`. Then activate it before starting the server:
+
+```powershell
+docker compose build
+docker compose run --rm web python -m pdr_web.datasets --catalog /app/data/catalog.json activate /app/data/incoming/dataset.json
+docker compose up -d --build
+docker compose run --rm web python -m pdr_web.admin --database /app/data/attempts.sqlite3 create student@example.com --days 30
+```
+
+The service listens on the host's loopback port 8000. Put an HTTPS reverse proxy in front of it for public access; cookies are secure by default. Back up `data/` regularly, especially `attempts.sqlite3` and the catalog with all referenced package versions. Stop the service with `docker compose down` (which preserves `data/`). Docker is not installed on the current development PC, so the container configuration has not been runtime-tested here.
+
 GitHub hosts this website's source in the `site` branch. GitHub Pages cannot execute this Python server; deployment needs a Python host. Access is granted manually for now; payment collection is not integrated.

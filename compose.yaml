@@ -1,0 +1,11 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      PDR_DATASET_PATH: /app/data/catalog.json
+      PDR_DATABASE_PATH: /app/data/attempts.sqlite3
+      PDR_COOKIE_SECURE: "1"
