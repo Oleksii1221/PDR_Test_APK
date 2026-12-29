@@ -6,7 +6,6 @@ prove that a human transcribed the scanned answer PDF correctly.
 
 from __future__ import annotations
 
-import csv
 from contextlib import closing
 import hashlib
 import json
@@ -16,6 +15,8 @@ import tempfile
 
 import pypdfium2 as pdfium
 
+from .review import answer_mapping_sha256
+
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -23,22 +24,6 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _read_review_csv(path: Path, columns: set[str]) -> dict[str, dict[str, str]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None or set(reader.fieldnames) != columns:
-            raise ValueError(f"{path.name} must have columns: {', '.join(sorted(columns))}")
-        result: dict[str, dict[str, str]] = {}
-        for line, row in enumerate(reader, start=2):
-            key = (row.get("id") or "").strip()
-            if not key:
-                raise ValueError(f"{path.name}:{line}: missing question id")
-            if key in result:
-                raise ValueError(f"{path.name}:{line}: duplicate question id {key}")
-            result[key] = {name: (row.get(name) or "").strip() for name in columns}
-    return result
 
 
 def _assert_same_ids(label: str, expected: set[str], actual: set[str]) -> None:
@@ -63,10 +48,10 @@ def _source_image(candidate_dir: Path, relative: str) -> Path:
 
 def build_package(
     candidate_json: Path,
+    mapping_json: Path,
     questions_pdf: Path,
     answers_pdf: Path,
-    reviewed_answers_csv: Path,
-    explanations_csv: Path,
+    review_backup_json: Path,
     output_dir: Path,
 ) -> dict:
     """Validate all rows and create a complete local package atomically."""
@@ -82,14 +67,27 @@ def build_package(
     if len(by_id) != len(questions) or candidate.get("question_count") != len(questions):
         raise ValueError("Question candidate has duplicate IDs or an incorrect count")
 
-    answers = _read_review_csv(
-        reviewed_answers_csv, {"id", "correct_option", "source_page", "reviewed_by"}
-    )
-    explanations = _read_review_csv(
-        explanations_csv, {"id", "explanation", "pdr_references"}
-    )
-    _assert_same_ids("Reviewed answers", set(by_id), set(answers))
-    _assert_same_ids("Explanations", set(by_id), set(explanations))
+    mapping = json.loads(mapping_json.read_text(encoding="utf-8"))
+    if (
+        mapping.get("schema_version") != 1
+        or mapping.get("status") != "unverified"
+        or mapping.get("questions_sha256") != candidate["source_sha256"]
+        or mapping.get("answers_sha256") != _sha256(answers_pdf)
+        or not isinstance(mapping.get("answers"), list)
+        or mapping.get("question_count") != len(questions)
+        or [item["id"] for item in mapping["answers"]] != [item["id"] for item in questions]
+    ):
+        raise ValueError("Answer mapping does not match the supplied questions and PDFs")
+    backup = json.loads(review_backup_json.read_text(encoding="utf-8"))
+    if (
+        backup.get("questions_sha256") != candidate["source_sha256"]
+        or backup.get("answers_sha256") != mapping["answers_sha256"]
+        or backup.get("answer_mapping_sha256") != answer_mapping_sha256(mapping)
+        or not isinstance(backup.get("saved"), dict)
+    ):
+        raise ValueError("Review backup does not match the answer-cell mapping and PDFs")
+    _assert_same_ids("Reviewed answers and explanations", set(by_id), set(backup["saved"]))
+    mapped_by_id = {item["id"]: item for item in mapping["answers"]}
 
     with closing(pdfium.PdfDocument(str(answers_pdf))) as answer_document:
         answer_page_count = len(answer_document)
@@ -99,8 +97,8 @@ def build_package(
         key = question["id"]
         if key != f"{question['section']}:{question['number']}":
             raise ValueError(f"Question ID does not match section and number: {key}")
-        answer = answers[key]
-        explanation = explanations[key]
+        review = backup["saved"][key]
+        mapped = mapped_by_id[key]
         choices = question["options"]
         if (
             not choices
@@ -109,20 +107,18 @@ def build_package(
             or any(not option["text"].strip() for option in choices)
         ):
             raise ValueError(f"Incomplete question {key}")
-        try:
-            choice = int(answer["correct_option"])
-            page = int(answer["source_page"])
-        except ValueError as error:
-            raise ValueError(f"Invalid answer number or source page for {key}") from error
-        if str(choice) != answer["correct_option"] or choice not in {
-            option["number"] for option in choices
-        }:
+        if not isinstance(review, dict):
+            raise ValueError(f"Invalid review for {key}")
+        choice = review.get("correct_option")
+        page = review.get("source_page")
+        if type(choice) is not int or choice not in {option["number"] for option in choices}:
             raise ValueError(f"Answer outside available options for {key}")
-        if not 1 <= page <= answer_page_count:
-            raise ValueError(f"Answer source page outside PDF for {key}")
-        if not answer["reviewed_by"]:
-            raise ValueError(f"Missing answer reviewer for {key}")
-        if not explanation["explanation"] or not explanation["pdr_references"]:
+        if type(page) is not int or page != mapped["source_page"] or not 1 <= page <= answer_page_count:
+            raise ValueError(f"Answer source page differs from mapping or PDF for {key}")
+        if review.get("checked") is not True or not isinstance(review.get("reviewed_by"), str) or not review["reviewed_by"].strip():
+            raise ValueError(f"Missing scan confirmation or reviewer for {key}")
+        if (not isinstance(review.get("explanation"), str) or not review["explanation"].strip()
+                or not isinstance(review.get("pdr_references"), str) or not review["pdr_references"].strip()):
             raise ValueError(f"Missing explanation or PDR reference for {key}")
         for relative in question.get("image_paths", []):
             images[relative] = _source_image(candidate_json.parent, relative)
@@ -136,9 +132,9 @@ def build_package(
                 "image_paths": question.get("image_paths", []),
                 "correct_option": choice,
                 "answer_source_page": page,
-                "answer_reviewed_by": answer["reviewed_by"],
-                "explanation": explanation["explanation"],
-                "pdr_references": explanation["pdr_references"],
+                "answer_reviewed_by": review["reviewed_by"].strip(),
+                "explanation": review["explanation"].strip(),
+                "pdr_references": review["pdr_references"].strip(),
             }
         )
 

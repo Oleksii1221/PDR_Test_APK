@@ -110,7 +110,7 @@ function exportAnswers() {
     }
   }
   download("reviewed-answers.csv", csv(output), "text/csv;charset=utf-8");
-  message(`Експортовано ${output.length - 1} із ${rows.length} відповідей. Пакувальник прийме лише повний набір.`);
+  message(`Експортовано ${output.length - 1} із ${rows.length} відповідей для перегляду. Для пакувальника збережіть JSON-копію.`);
 }
 
 function exportExplanations() {
@@ -122,7 +122,7 @@ function exportExplanations() {
     }
   }
   download("explanations.csv", csv(output), "text/csv;charset=utf-8");
-  message(`Експортовано ${output.length - 1} із ${rows.length} пояснень. Пакувальник прийме лише повний набір.`);
+  message(`Експортовано ${output.length - 1} із ${rows.length} пояснень для перегляду. Для пакувальника збережіть JSON-копію.`);
 }
 
 async function importBackup(event) {

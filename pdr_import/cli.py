@@ -27,7 +27,7 @@ from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
 
-CANDIDATE_REVISION = 3
+CANDIDATE_REVISION = 4
 
 
 def _sha256(path: Path) -> str:
@@ -267,12 +267,12 @@ def main(argv: list[str] | None = None) -> int:
     fetch_parser = subparsers.add_parser("fetch", help="Download current official source PDFs")
     fetch_parser.add_argument("--out", type=Path, default=Path("sources/official"))
     fetch_parser.add_argument("--page-url", default=SOURCE_PAGE)
-    package_parser = subparsers.add_parser("package", help="Build dataset from reviewed answers and explanations")
+    package_parser = subparsers.add_parser("package", help="Build dataset from an answer-cell-matched review backup")
     package_parser.add_argument("--candidate", type=Path, required=True)
+    package_parser.add_argument("--mapping", type=Path, required=True)
     package_parser.add_argument("--questions-pdf", type=Path, required=True)
     package_parser.add_argument("--answers-pdf", type=Path, required=True)
-    package_parser.add_argument("--reviewed-answers", type=Path, required=True)
-    package_parser.add_argument("--explanations", type=Path, required=True)
+    package_parser.add_argument("--review-backup", type=Path, required=True)
     package_parser.add_argument("--out", type=Path, required=True)
     map_parser = subparsers.add_parser("map-answers", help="Map scanned answer cells to question IDs for review")
     map_parser.add_argument("--questions", type=Path, required=True)
@@ -312,10 +312,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "package":
             package = build_package(
                 args.candidate,
+                args.mapping,
                 args.questions_pdf,
                 args.answers_pdf,
-                args.reviewed_answers,
-                args.explanations,
+                args.review_backup,
                 args.out,
             )
             print(f"Built reviewed package {package['dataset_version']} with {package['question_count']} questions")

@@ -85,9 +85,9 @@ To inspect the scan beside every question and record reviewed answers and explan
 .\.venv\Scripts\python.exe -m http.server 8765 --bind 127.0.0.1 --directory build\review
 ```
 
-Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. For faint scan cells, the page can enlarge the image and increase display contrast without changing its source file. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files. Its storage and backups are tied to the exact answer-cell mapping as well as both PDFs. After a mapping correction, use `carry-review` to transfer only unchanged, checked rows; importing an old backup directly is rejected. Keep the review directory and backups private. Incomplete CSV exports cannot pass the package validator.
+Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. For faint scan cells, the page can enlarge the image and increase display contrast without changing its source file. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files for inspection. Its storage and backups are tied to the exact answer-cell mapping as well as both PDFs. After a mapping correction, use `carry-review` to transfer only unchanged, checked rows; importing an old backup directly is rejected. Keep the review directory and backups private. The package command accepts the JSON backup, not the CSV exports.
 
-On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2060 in-range OCR digits; the other 272 have no usable OCR answer. The visual method adds 225 **unverified** suggestions among those 272, leaving 47 without either suggestion. Digit-region ink scoring corrected seven previously misaligned cells; their positions were checked against the scan. The scan is skewed, and either method can still be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete reviewed CSV. Future versions must be compared against the previous reviewed version before publication.
+On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2060 in-range OCR digits; the other 272 have no usable OCR answer. The visual method adds 225 **unverified** suggestions among those 272, leaving 47 without either suggestion. Digit-region ink scoring corrected seven previously misaligned cells; their positions were checked against the scan. The scan is skewed, and either method can still be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete JSON review backup. Future versions must be compared against the previous reviewed version before publication.
 
 The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
 
@@ -107,28 +107,16 @@ Import `carried-review-backup.json` with **Відновити копію** on th
 
 ## Build a site dataset after review
 
-The raw OCR file is never accepted as an answer key. Prepare two UTF-8 CSV files with one row for every question ID (for example `1:1`):
-
-```csv
-id,correct_option,source_page,reviewed_by
-1:1,3,1,Reviewer name
-```
-
-```csv
-id,explanation,pdr_references
-1:1,Why this option is correct,1.1
-```
-
-`source_page` is the page of the official answer PDF, and `reviewed_by` records who checked the scan. The second CSV contains original explanations and references to the relevant PDR provisions. CSV quoting is required when a field contains a comma. The example values above illustrate the format; they are **not** an answer or explanation for question `1:1`.
+The raw OCR file is never accepted as an answer key. Complete the local review page for every question, including original explanations and PDR references, then use **Зберегти копію** to export the JSON backup. The backup records the two PDF hashes and the exact answer-cell mapping. CSV exports are available for inspection, but cannot create a site dataset.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pdr_import.cli package `
   --candidate build\import\questions-candidate.json `
+  --mapping build\import\answers-mapped-candidate.json `
   --questions-pdf sources\hsc-2025-10-29-225\questions.pdf `
   --answers-pdf sources\hsc-2025-10-29-225\answers.pdf `
-  --reviewed-answers sources\reviewed-answers.csv `
-  --explanations sources\explanations.csv `
+  --review-backup sources\pdr-review-backup.json `
   --out build\packages\hsc-reviewed
 ```
 
-The command requires complete, unique question IDs, a correct option within each question's choices, an answer-source page inside the official PDF, a reviewer, an explanation, and a PDR reference. It verifies the question PDF hash against the extraction candidate, copies illustrations, and writes `dataset.json` only after validation. It refuses to overwrite an existing package. Its `reviewed_package` status means the supplied CSV files passed structural checks; the program cannot confirm that a reviewer read the scan or that an explanation is legally accurate. Keep review CSV files outside the public repository until their contents have been checked and publication rights are resolved.
+The command requires complete, unique question IDs, a correct option within each question's choices, an answer-source page matching the mapped cell, explicit scan confirmation, a reviewer, an explanation, and a PDR reference. It verifies both PDF hashes and the answer-cell mapping, copies illustrations, and writes `dataset.json` only after validation. It refuses to overwrite an existing package. Its `reviewed_package` status means the supplied backup passed structural checks; the program cannot confirm that a reviewer read the scan or that an explanation is legally accurate. Keep review backups outside the public repository until their contents have been checked and publication rights are resolved.
