@@ -19,6 +19,7 @@ from .fetch import SOURCE_PAGE, fetch_current_sources
 from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
+from .review import build_review_workspace
 
 
 def _sha256(path: Path) -> str:
@@ -165,6 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     map_parser.add_argument("--ocr", type=Path, required=True)
     map_parser.add_argument("--answers-pdf", type=Path, required=True)
     map_parser.add_argument("--out", type=Path, default=Path("build/import"))
+    review_parser = subparsers.add_parser("review", help="Build a local answer and explanation review page")
+    review_parser.add_argument("--questions", type=Path, required=True)
+    review_parser.add_argument("--mapping", type=Path, required=True)
+    review_parser.add_argument("--ocr", type=Path, required=True)
+    review_parser.add_argument("--answers-pdf", type=Path, required=True)
+    review_parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -200,6 +207,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"Mapped {mapping['question_count']} questions; "
                 f"{mapping['candidate_answer_count']} OCR answer suggestions; all require review"
             )
+            return 0
+        if args.command == "review":
+            result = build_review_workspace(
+                args.questions, args.mapping, args.ocr, args.answers_pdf, args.out
+            )
+            print(f"Prepared local review page for {result['question_count']} questions at {args.out}")
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")

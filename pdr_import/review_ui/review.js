@@ -1,0 +1,189 @@
+const $ = (id) => document.getElementById(id);
+let dataset;
+let rows;
+let current = 0;
+let saved = {};
+let storageKey;
+
+function message(text, isError = false) {
+  $("message").textContent = text;
+  $("message").classList.toggle("error", isError);
+}
+
+function persist() {
+  localStorage.setItem(storageKey, JSON.stringify(saved));
+  localStorage.setItem(`${storageKey}:reviewer`, $("reviewer").value.trim());
+  updateProgress();
+}
+
+function updateProgress() {
+  const values = Object.values(saved);
+  const answered = values.filter((item) => item.checked && item.correct_option && item.reviewed_by).length;
+  const explained = values.filter((item) => item.explanation && item.pdr_references).length;
+  $("progress").textContent = `Звірено ${answered}/${rows.length} · пояснено ${explained}/${rows.length}`;
+}
+
+function render() {
+  const row = rows[current];
+  const review = saved[row.id] || {};
+  $("position").textContent = `${current + 1} з ${rows.length}`;
+  $("question-heading").textContent = `Тема ${row.section} · питання ${row.number}`;
+  $("question-text").textContent = row.text;
+  $("source-location").textContent = `PDF відповідей: сторінка ${row.source_page}, рядок ${row.source_row + 1}, колонка ${row.source_column}`;
+  $("scan").src = row.scan_image;
+  $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
+  const options = $("options");
+  options.replaceChildren();
+  const answerChoices = $("answer-choices");
+  answerChoices.replaceChildren();
+  for (const option of row.options) {
+    const item = document.createElement("li");
+    item.textContent = option.text;
+    options.append(item);
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "correct-option";
+    radio.value = String(option.number);
+    radio.checked = review.correct_option === option.number;
+    label.append(radio, document.createTextNode(String(option.number)));
+    answerChoices.append(label);
+  }
+  const images = $("question-images");
+  images.replaceChildren();
+  for (const path of row.image_paths) {
+    const image = document.createElement("img");
+    image.src = path;
+    image.alt = `Ілюстрація до питання ${row.id}`;
+    images.append(image);
+  }
+  $("checked-scan").checked = Boolean(review.checked);
+  $("explanation").value = review.explanation || "";
+  $("references").value = review.pdr_references || "";
+  $("previous").disabled = current === 0;
+  $("next").disabled = current === rows.length - 1;
+  message(review.checked ? "Цю відповідь уже звірено зі сканом." : "Перевірте номер відповіді в синій рамці на скані.");
+}
+
+function saveCurrent(event) {
+  event.preventDefault();
+  const row = rows[current];
+  const selected = document.querySelector('input[name="correct-option"]:checked');
+  const reviewer = $("reviewer").value.trim();
+  if (!reviewer || !selected || !$("checked-scan").checked) {
+    message("Вкажіть перевіряча, правильний варіант і підтвердіть звірку зі сканом.", true);
+    return;
+  }
+  saved[row.id] = {
+    correct_option: Number(selected.value),
+    source_page: row.source_page,
+    reviewed_by: reviewer,
+    checked: true,
+    explanation: $("explanation").value.trim(),
+    pdr_references: $("references").value.trim(),
+  };
+  persist();
+  message(`Збережено ${row.id}.`);
+}
+
+function csv(rowsToWrite) {
+  const quote = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+  return `\ufeff${rowsToWrite.map((row) => row.map(quote).join(",")).join("\r\n")}\r\n`;
+}
+
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportAnswers() {
+  const output = [["id", "correct_option", "source_page", "reviewed_by"]];
+  for (const row of rows) {
+    const review = saved[row.id];
+    if (review?.checked && row.options.some((option) => option.number === review.correct_option) && review.reviewed_by) {
+      output.push([row.id, review.correct_option, row.source_page, review.reviewed_by]);
+    }
+  }
+  download("reviewed-answers.csv", csv(output), "text/csv;charset=utf-8");
+  message(`Експортовано ${output.length - 1} із ${rows.length} відповідей. Пакувальник прийме лише повний набір.`);
+}
+
+function exportExplanations() {
+  const output = [["id", "explanation", "pdr_references"]];
+  for (const row of rows) {
+    const review = saved[row.id];
+    if (review?.explanation && review?.pdr_references) {
+      output.push([row.id, review.explanation, review.pdr_references]);
+    }
+  }
+  download("explanations.csv", csv(output), "text/csv;charset=utf-8");
+  message(`Експортовано ${output.length - 1} із ${rows.length} пояснень. Пакувальник прийме лише повний набір.`);
+}
+
+async function importBackup(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const backup = JSON.parse(await file.text());
+    if (backup.questions_sha256 !== dataset.questions_sha256 || backup.answers_sha256 !== dataset.answers_sha256 ||
+        !backup.saved || typeof backup.saved !== "object" || Array.isArray(backup.saved)) {
+      throw new Error("Копія належить іншій версії джерел або пошкоджена.");
+    }
+    const known = new Map(rows.map((row) => [row.id, row]));
+    for (const [id, review] of Object.entries(backup.saved)) {
+      const row = known.get(id);
+      if (!row || !review || !row.options.some((option) => option.number === review.correct_option) ||
+          review.source_page !== row.source_page || !review.reviewed_by || review.checked !== true) {
+        throw new Error(`Некоректний запис у копії: ${id}`);
+      }
+    }
+    saved = backup.saved;
+    $("reviewer").value = backup.reviewer || "";
+    persist();
+    render();
+    message("Резервну копію відновлено.");
+  } catch (error) { message(error.message, true); }
+  event.target.value = "";
+}
+
+async function start() {
+  const response = await fetch("review-data.json");
+  if (!response.ok) throw new Error("Не вдалося завантажити дані перевірки.");
+  dataset = await response.json();
+  if (dataset.status !== "unverified" || !Array.isArray(dataset.questions) || !dataset.questions.length) {
+    throw new Error("Некоректні дані для перевірки.");
+  }
+  rows = dataset.questions;
+  storageKey = `pdr-review:${dataset.questions_sha256}:${dataset.answers_sha256}`;
+  saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+  $("reviewer").value = localStorage.getItem(`${storageKey}:reviewer`) || "";
+  $("review-form").addEventListener("submit", saveCurrent);
+  $("reviewer").addEventListener("change", persist);
+  $("previous").addEventListener("click", () => { current -= 1; render(); });
+  $("next").addEventListener("click", () => { current += 1; render(); });
+  $("next-unreviewed").addEventListener("click", () => {
+    const found = rows.findIndex((row, index) => index > current && !saved[row.id]?.checked);
+    if (found < 0) message("Далі немає неперевірених питань.");
+    else { current = found; render(); }
+  });
+  $("jump-button").addEventListener("click", () => {
+    const found = rows.findIndex((row) => row.id === $("jump").value.trim());
+    if (found < 0) message("Такого ID питання немає.", true);
+    else { current = found; render(); }
+  });
+  $("export-answers").addEventListener("click", exportAnswers);
+  $("export-explanations").addEventListener("click", exportExplanations);
+  $("export-backup").addEventListener("click", () => download("pdr-review-backup.json", JSON.stringify({
+    questions_sha256: dataset.questions_sha256, answers_sha256: dataset.answers_sha256,
+    reviewer: $("reviewer").value.trim(), saved,
+  }), "application/json"));
+  $("import-backup").addEventListener("change", importBackup);
+  updateProgress();
+  render();
+}
+
+start().catch((error) => message(error.message, true));
