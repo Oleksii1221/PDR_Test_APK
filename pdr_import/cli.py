@@ -27,7 +27,7 @@ from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
 
-CANDIDATE_REVISION = 2
+CANDIDATE_REVISION = 3
 
 
 def _sha256(path: Path) -> str:

@@ -5,10 +5,18 @@ import unittest
 
 from PIL import Image
 
-from pdr_import.review import _scan_strip, build_review_workspace
+from pdr_import.review import _scan_strip, answer_mapping_sha256, build_review_workspace
 
 
 class ReviewTests(unittest.TestCase):
+    def test_answer_mapping_fingerprint_changes_with_selected_cell(self):
+        row = {"id": "1:1", "question_page": 1, "question_row": 2,
+               "source_page": 1, "source_row": 2, "source_column": 3}
+        mapping = {"answers": [row]}
+        original = answer_mapping_sha256(mapping)
+        self.assertEqual(len(original), 64)
+        self.assertNotEqual(original, answer_mapping_sha256({"answers": [{**row, "source_column": 4}]}))
+
     def test_scan_strip_shows_selected_cell_and_neighbors(self):
         image = Image.new("L", (900, 100), 255)
         page = {

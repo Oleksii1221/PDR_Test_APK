@@ -6,7 +6,8 @@ import unittest
 from pdr_import.review_carry import carry_review
 
 
-def _workspace(path: Path, questions_hash: str, answers_hash: str, rows: list[dict]) -> None:
+def _workspace(path: Path, questions_hash: str, answers_hash: str, rows: list[dict],
+               mapping_hash: str | None = None) -> None:
     path.mkdir()
     (path / "illustrations").mkdir()
     (path / "illustrations" / "1.webp").write_bytes(b"same illustration")
@@ -15,6 +16,7 @@ def _workspace(path: Path, questions_hash: str, answers_hash: str, rows: list[di
         "status": "unverified",
         "questions_sha256": questions_hash,
         "answers_sha256": answers_hash,
+        "answer_mapping_sha256": mapping_hash,
         "question_count": len(rows),
         "questions": rows,
     }), encoding="utf-8")
@@ -31,6 +33,25 @@ def _row(key: str) -> dict:
 
 
 class CarryReviewTests(unittest.TestCase):
+    def test_requires_old_mapping_fingerprint_and_writes_new_one(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old, new = root / "old", root / "new"
+            _workspace(old, "questions", "answers", [_row("1:1")], "old-mapping")
+            _workspace(new, "questions", "answers", [_row("1:1")], "new-mapping")
+            backup = root / "backup.json"
+            data = {"questions_sha256": "questions", "answers_sha256": "answers",
+                    "answer_mapping_sha256": "wrong-mapping", "saved": {}}
+            backup.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Old backup does not match"):
+                carry_review(old, backup, new, root / "rejected.json")
+            data["answer_mapping_sha256"] = "old-mapping"
+            backup.write_text(json.dumps(data), encoding="utf-8")
+            target = root / "carried.json"
+            carry_review(old, backup, new, target)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["answer_mapping_sha256"],
+                             "new-mapping")
+
     def test_carries_only_exactly_unchanged_rows(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

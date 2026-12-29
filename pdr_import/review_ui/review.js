@@ -131,8 +131,9 @@ async function importBackup(event) {
   try {
     const backup = JSON.parse(await file.text());
     if (backup.questions_sha256 !== dataset.questions_sha256 || backup.answers_sha256 !== dataset.answers_sha256 ||
+        backup.answer_mapping_sha256 !== dataset.answer_mapping_sha256 ||
         !backup.saved || typeof backup.saved !== "object" || Array.isArray(backup.saved)) {
-      throw new Error("Копія належить іншій версії джерел або пошкоджена.");
+      throw new Error("Копія належить іншій версії джерел або карти відповідей чи пошкоджена. Для перенесення використайте carry-review.");
     }
     const known = new Map(rows.map((row) => [row.id, row]));
     for (const [id, review] of Object.entries(backup.saved)) {
@@ -155,11 +156,12 @@ async function start() {
   const response = await fetch("review-data.json");
   if (!response.ok) throw new Error("Не вдалося завантажити дані перевірки.");
   dataset = await response.json();
-  if (dataset.status !== "unverified" || !Array.isArray(dataset.questions) || !dataset.questions.length) {
+  if (dataset.status !== "unverified" || !Array.isArray(dataset.questions) || !dataset.questions.length ||
+      !/^[a-f0-9]{64}$/.test(dataset.answer_mapping_sha256 || "")) {
     throw new Error("Некоректні дані для перевірки.");
   }
   rows = dataset.questions;
-  storageKey = `pdr-review:${dataset.questions_sha256}:${dataset.answers_sha256}`;
+  storageKey = `pdr-review:${dataset.questions_sha256}:${dataset.answers_sha256}:${dataset.answer_mapping_sha256}`;
   saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
   $("reviewer").value = localStorage.getItem(`${storageKey}:reviewer`) || "";
   $("review-form").addEventListener("submit", saveCurrent);
@@ -186,6 +188,7 @@ async function start() {
   $("export-explanations").addEventListener("click", exportExplanations);
   $("export-backup").addEventListener("click", () => download("pdr-review-backup.json", JSON.stringify({
     questions_sha256: dataset.questions_sha256, answers_sha256: dataset.answers_sha256,
+    answer_mapping_sha256: dataset.answer_mapping_sha256,
     reviewer: $("reviewer").value.trim(), saved,
   }), "application/json"));
   $("import-backup").addEventListener("change", importBackup);

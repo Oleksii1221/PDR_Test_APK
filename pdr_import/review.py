@@ -16,6 +16,14 @@ import pypdfium2 as pdfium
 UI_DIR = Path(__file__).parent / "review_ui"
 
 
+def answer_mapping_sha256(mapping: dict) -> str:
+    """Identify the answer cells shown to a reviewer, independent of OCR guesses."""
+    fields = ("id", "question_page", "question_row", "source_page", "source_row", "source_column")
+    cells = [{field: item[field] for field in fields} for item in mapping["answers"]]
+    content = json.dumps(cells, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -180,6 +188,7 @@ def build_review_workspace(
             "status": "unverified",
             "questions_sha256": mapping["questions_sha256"],
             "answers_sha256": mapping["answers_sha256"],
+            "answer_mapping_sha256": answer_mapping_sha256(mapping),
             "question_count": len(records),
             "questions": records,
         }

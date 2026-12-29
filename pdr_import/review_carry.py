@@ -49,6 +49,8 @@ def carry_review(old_dir: Path, old_backup: Path, new_dir: Path, output: Path) -
     if (
         backup.get("questions_sha256") != old_data["questions_sha256"]
         or backup.get("answers_sha256") != old_data["answers_sha256"]
+        or (old_data.get("answer_mapping_sha256") is not None
+            and backup.get("answer_mapping_sha256") != old_data["answer_mapping_sha256"])
         or not isinstance(backup.get("saved"), dict)
         or not isinstance(backup.get("reviewer", ""), str)
     ):
@@ -100,6 +102,7 @@ def carry_review(old_dir: Path, old_backup: Path, new_dir: Path, output: Path) -
     result = {
         "questions_sha256": new_data["questions_sha256"],
         "answers_sha256": new_data["answers_sha256"],
+        "answer_mapping_sha256": new_data.get("answer_mapping_sha256"),
         "reviewer": backup.get("reviewer", ""),
         "saved": copied,
     }
