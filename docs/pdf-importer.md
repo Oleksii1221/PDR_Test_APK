@@ -36,6 +36,19 @@ Once the official server allows command-line downloads, one command can fetch bo
 
 It stores each source version under `sources/official/` and the corresponding **unverified** candidate under `build/updates/<version>/`. Repeating it with unchanged PDFs reuses the complete candidate. A failed import leaves no partial version in `build/updates/`. The command does not publish answers or switch the website's dataset. On this machine the initial fetch currently fails with HTTP 403, so an unattended schedule here cannot yet run successfully.
 
+For PDFs downloaded separately from the official page, run the same pipeline with explicit local inputs:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli refresh `
+  --local-questions sources\hsc-2025-10-29-225\questions.pdf `
+  --local-answers sources\hsc-2025-10-29-225\answers.pdf
+```
+
+This creates a separate `-local` snapshot and marks its freshness as unverified. It never updates `sources/official/current.json` or claims to have fetched the PDFs itself.
+The reviewed page for this local version is under `build/updates/<version>-local/review/`; serve that directory with `python -m http.server 8765 --directory <review-directory>` and open `http://127.0.0.1:8765`.
+
+The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. OCR suggested 2059 in-range answers; every suggestion still needs confirmation against the scan, and 273 answers remain unreadable to this OCR pass.
+
 Outputs in `build/import/`:
 
 - `questions-candidate.json`: question text, numbered choices, source locations, and optional illustration paths.

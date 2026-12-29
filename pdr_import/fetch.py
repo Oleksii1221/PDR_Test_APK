@@ -106,6 +106,27 @@ def fetch_current_sources(destination: Path, page_url: str = SOURCE_PAGE) -> dic
         "questions": (questions_url, _download(questions_url)),
         "answers": (answers_url, _download(answers_url)),
     }
+    return _store_sources(destination, files, order, page_url, local=False)
+
+
+def snapshot_local_sources(destination: Path, questions_pdf: Path, answers_pdf: Path) -> dict:
+    """Accept explicitly supplied PDFs without claiming a fresh HSC download."""
+    files = {}
+    for kind, path in (("questions", questions_pdf), ("answers", answers_pdf)):
+        if path.stat().st_size > MAX_PDF_BYTES:
+            raise ValueError(f"PDF exceeds {MAX_PDF_BYTES} bytes: {path}")
+        files[kind] = (None, path.read_bytes())
+    return _store_sources(destination, files, None, None, local=True)
+
+
+def _store_sources(
+    destination: Path,
+    files: dict[str, tuple[str | None, bytes]],
+    order: str | None,
+    page_url: str | None,
+    *,
+    local: bool,
+) -> dict:
     hashes: dict[str, str] = {}
     page_counts: dict[str, int] = {}
     for kind, (url, data) in files.items():
@@ -118,6 +139,8 @@ def fetch_current_sources(destination: Path, page_url: str = SOURCE_PAGE) -> dic
             raise ValueError(f"Empty PDF: {url}")
 
     version = f"hsc-{hashes['questions'][:12]}-{hashes['answers'][:12]}"
+    if local:
+        version += "-local"
     snapshot = destination / version
     snapshot.mkdir(parents=True, exist_ok=True)
     for kind, (_, data) in files.items():
@@ -133,6 +156,9 @@ def fetch_current_sources(destination: Path, page_url: str = SOURCE_PAGE) -> dic
             for kind, (url, _) in files.items()
         },
     }
+    if local:
+        manifest["provenance"] = "user_supplied_local_pdf; freshness_unverified"
     _save_atomic(snapshot / "manifest.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-    _save_atomic(destination / "current.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    if not local:
+        _save_atomic(destination / "current.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return manifest

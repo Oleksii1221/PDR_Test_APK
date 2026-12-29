@@ -17,7 +17,7 @@ import tempfile
 import pypdfium2 as pdfium
 
 from .answers import extract_answer_tables
-from .fetch import SOURCE_PAGE, fetch_current_sources
+from .fetch import SOURCE_PAGE, fetch_current_sources, snapshot_local_sources
 from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
@@ -156,10 +156,17 @@ def _write_mapping(mapping: dict, output_dir: Path) -> None:
 
 
 def prepare_current_update(
-    sources_dir: Path, output_root: Path, page_url: str, tesseract: str | None = None
+    sources_dir: Path, output_root: Path, page_url: str, tesseract: str | None = None,
+    local_questions: Path | None = None, local_answers: Path | None = None,
 ) -> tuple[str, Path]:
     """Fetch and prepare a complete review candidate, never an approved dataset."""
-    manifest = fetch_current_sources(sources_dir, page_url)
+    if (local_questions is None) != (local_answers is None):
+        raise ValueError("Supply both local question and answer PDFs")
+    manifest = (
+        snapshot_local_sources(sources_dir, local_questions, local_answers)
+        if local_questions is not None and local_answers is not None
+        else fetch_current_sources(sources_dir, page_url)
+    )
     version = manifest["version"]
     snapshot = sources_dir / version
     target = output_root / version
@@ -235,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     refresh_parser.add_argument("--out", type=Path, default=Path("build/updates"))
     refresh_parser.add_argument("--page-url", default=SOURCE_PAGE)
     refresh_parser.add_argument("--tesseract")
+    refresh_parser.add_argument("--local-questions", type=Path, help="Explicitly supplied question PDF; freshness unverified")
+    refresh_parser.add_argument("--local-answers", type=Path, help="Explicitly supplied answer PDF; freshness unverified")
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -269,7 +278,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Prepared local review page for {result['question_count']} questions at {args.out}")
             return 0
         if args.command == "refresh":
-            status, target = prepare_current_update(args.sources, args.out, args.page_url, args.tesseract)
+            status, target = prepare_current_update(
+                args.sources, args.out, args.page_url, args.tesseract,
+                args.local_questions, args.local_answers,
+            )
             print(f"{status.capitalize()} unverified update at {target}")
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
