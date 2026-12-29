@@ -1,0 +1,58 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from pdr_import.cli import prepare_current_update
+
+
+class RefreshTests(unittest.TestCase):
+    def test_prepares_once_and_leaves_no_partial_update_on_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "sources"
+            snapshot = source / "hsc-test"
+            snapshot.mkdir(parents=True)
+            (snapshot / "questions.pdf").write_bytes(b"questions")
+            (snapshot / "answers.pdf").write_bytes(b"answers")
+            manifest = {"version": "hsc-test", "pdfs": {"questions": {}, "answers": {}}}
+            (snapshot / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            output = root / "updates"
+
+            def questions(_pdf, candidate, images):
+                self.assertTrue(images)
+                candidate.mkdir()
+                (candidate / "questions-candidate.json").write_text("{}", encoding="utf-8")
+                return 0
+
+            def answers(_pdf, candidate, _tesseract):
+                (candidate / "answers-ocr-candidate.json").write_text("{}", encoding="utf-8")
+                return 0
+
+            def review(_questions, _mapping, _ocr, _pdf, destination):
+                destination.mkdir()
+                (destination / "review-data.json").write_text("{}", encoding="utf-8")
+
+            with patch("pdr_import.cli.fetch_current_sources", return_value=manifest), \
+                    patch("pdr_import.cli.import_questions", side_effect=questions) as extract, \
+                    patch("pdr_import.cli.import_answers", side_effect=answers), \
+                    patch("pdr_import.cli.map_answers", return_value={"answers": []}), \
+                    patch("pdr_import.cli.build_review_workspace", side_effect=review):
+                status, target = prepare_current_update(source, output, "https://hsc.gov.ua/test")
+                self.assertEqual(status, "prepared")
+                self.assertTrue((target / "review/review-data.json").is_file())
+                status, _ = prepare_current_update(source, output, "https://hsc.gov.ua/test")
+                self.assertEqual(status, "unchanged")
+                self.assertEqual(extract.call_count, 1)
+
+            failed_root = root / "failed-updates"
+            with patch("pdr_import.cli.fetch_current_sources", return_value=manifest), \
+                    patch("pdr_import.cli.import_questions", return_value=1):
+                with self.assertRaisesRegex(ValueError, "structural errors"):
+                    prepare_current_update(source, failed_root, "https://hsc.gov.ua/test")
+            self.assertFalse((failed_root / "hsc-test").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

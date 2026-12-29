@@ -28,6 +28,14 @@ Tesseract can be passed explicitly with `--tesseract` if it is not on `PATH`. Th
 
 The fetch command reads the current links from the HSC page, validates both PDFs, stores an immutable hash-named snapshot, and updates `sources/official/current.json` last. The server currently returns HTTP 403 to command-line requests from this machine. In that case the command exits with an error and does not change the active snapshot. The two official PDFs can also be supplied as local files to the import commands.
 
+Once the official server allows command-line downloads, one command can fetch both PDFs, extract questions and illustrations, OCR and map the answer table, and build a local review page:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli refresh
+```
+
+It stores each source version under `sources/official/` and the corresponding **unverified** candidate under `build/updates/<version>/`. Repeating it with unchanged PDFs reuses the complete candidate. A failed import leaves no partial version in `build/updates/`. The command does not publish answers or switch the website's dataset. On this machine the initial fetch currently fails with HTTP 403, so an unattended schedule here cannot yet run successfully.
+
 Outputs in `build/import/`:
 
 - `questions-candidate.json`: question text, numbered choices, source locations, and optional illustration paths.

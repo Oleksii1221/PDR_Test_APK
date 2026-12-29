@@ -10,7 +10,9 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 
 import pypdfium2 as pdfium
 
@@ -140,6 +142,62 @@ def import_answers(pdf_path: Path, output_dir: Path, tesseract: str | None) -> i
     return 0
 
 
+def _write_mapping(mapping: dict, output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    _write_json(output_dir / "answers-mapped-candidate.json", mapping)
+    with (output_dir / "answers-review-worksheet.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["id", "candidate_option", "source_page", "source_row", "source_column", "flags"])
+        for item in mapping["answers"]:
+            writer.writerow(
+                [item["id"], item["candidate_option"] or "", item["source_page"],
+                 item["source_row"], item["source_column"], ";".join(item["flags"])]
+            )
+
+
+def prepare_current_update(
+    sources_dir: Path, output_root: Path, page_url: str, tesseract: str | None = None
+) -> tuple[str, Path]:
+    """Fetch and prepare a complete review candidate, never an approved dataset."""
+    manifest = fetch_current_sources(sources_dir, page_url)
+    version = manifest["version"]
+    snapshot = sources_dir / version
+    target = output_root / version
+    if target.exists():
+        if all((target / path).is_file() for path in (
+            "manifest.json", "candidate/questions-candidate.json",
+            "candidate/answers-mapped-candidate.json", "review/review-data.json",
+        )) and json.loads((target / "manifest.json").read_text(encoding="utf-8")) == manifest:
+            return "unchanged", target
+        raise FileExistsError(f"Incomplete update destination already exists: {target}")
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="pdr-update-", dir=output_root) as temporary:
+        staging = Path(temporary) / version
+        staging.mkdir()
+        candidate = staging / "candidate"
+        questions_pdf = snapshot / "questions.pdf"
+        answers_pdf = snapshot / "answers.pdf"
+        if import_questions(questions_pdf, candidate, images=True):
+            raise ValueError("Question extraction has structural errors")
+        import_answers(answers_pdf, candidate, tesseract)
+        mapping = map_answers(
+            candidate / "questions-candidate.json",
+            candidate / "answers-ocr-candidate.json",
+            answers_pdf,
+        )
+        _write_mapping(mapping, candidate)
+        build_review_workspace(
+            candidate / "questions-candidate.json",
+            candidate / "answers-mapped-candidate.json",
+            candidate / "answers-ocr-candidate.json",
+            answers_pdf,
+            staging / "review",
+        )
+        shutil.copy2(snapshot / "manifest.json", staging / "manifest.json")
+        staging.rename(target)
+    return "prepared", target
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -172,6 +230,11 @@ def main(argv: list[str] | None = None) -> int:
     review_parser.add_argument("--ocr", type=Path, required=True)
     review_parser.add_argument("--answers-pdf", type=Path, required=True)
     review_parser.add_argument("--out", type=Path, required=True)
+    refresh_parser = subparsers.add_parser("refresh", help="Fetch current PDFs and prepare a review workspace")
+    refresh_parser.add_argument("--sources", type=Path, default=Path("sources/official"))
+    refresh_parser.add_argument("--out", type=Path, default=Path("build/updates"))
+    refresh_parser.add_argument("--page-url", default=SOURCE_PAGE)
+    refresh_parser.add_argument("--tesseract")
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -193,16 +256,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "map-answers":
             mapping = map_answers(args.questions, args.ocr, args.answers_pdf)
-            args.out.mkdir(parents=True, exist_ok=True)
-            _write_json(args.out / "answers-mapped-candidate.json", mapping)
-            with (args.out / "answers-review-worksheet.csv").open("w", encoding="utf-8-sig", newline="") as stream:
-                writer = csv.writer(stream)
-                writer.writerow(["id", "candidate_option", "source_page", "source_row", "source_column", "flags"])
-                for item in mapping["answers"]:
-                    writer.writerow(
-                        [item["id"], item["candidate_option"] or "", item["source_page"],
-                         item["source_row"], item["source_column"], ";".join(item["flags"])]
-                    )
+            _write_mapping(mapping, args.out)
             print(
                 f"Mapped {mapping['question_count']} questions; "
                 f"{mapping['candidate_answer_count']} OCR answer suggestions; all require review"
@@ -213,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
                 args.questions, args.mapping, args.ocr, args.answers_pdf, args.out
             )
             print(f"Prepared local review page for {result['question_count']} questions at {args.out}")
+            return 0
+        if args.command == "refresh":
+            status, target = prepare_current_update(args.sources, args.out, args.page_url, args.tesseract)
+            print(f"{status.capitalize()} unverified update at {target}")
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")
