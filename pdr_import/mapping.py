@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pypdfium2 as pdfium
 
-from .answers import detect_grid, detect_local_vertical_lines
+from .answers import detect_grid, detect_local_vertical_lines, recognize_separated_cells
 
 
 def _sha256(path: Path) -> str:
@@ -49,7 +49,7 @@ def _digit_ink(image: np.ndarray, horizontal: list[int], vertical: list[int], ro
     return scores
 
 
-def read_slots(answers_pdf: Path, ocr_candidate: dict) -> list[dict]:
+def read_slots(answers_pdf: Path, ocr_candidate: dict, tesseract: str | Path | None = None) -> list[dict]:
     """Pair question/answer rows, including pairs split across PDF pages."""
     if ocr_candidate.get("status") != "unverified":
         raise ValueError("Expected raw unverified answer OCR")
@@ -74,14 +74,20 @@ def read_slots(answers_pdf: Path, ocr_candidate: dict) -> list[dict]:
                 or len(page.get("rows", [])) != len(horizontal) - 1
             ):
                 raise ValueError(f"Answer grid changed on page {page_index + 1}; rerun OCR")
+            question_rows = [index for index in range(len(page["rows"])) if (len(rows) + index) % 2 == 0]
+            separated = recognize_separated_cells(image, horizontal, local_lines, question_rows, tesseract)
             for row_index, values in enumerate(page["rows"]):
                 if len(values) != 8:
                     raise ValueError(f"Expected eight cells on page {page_index + 1}, row {row_index}")
+                cell_values = list(values)
+                if row_index in separated:
+                    cell_values = [recognized if recognized is not None else original
+                                   for recognized, original in zip(separated[row_index], cell_values)]
                 rows.append(
                     {
                         "page": page_index + 1,
                         "row": row_index,
-                        "ocr": values,
+                        "ocr": cell_values,
                         "ink": _ink(image, horizontal, local_lines[row_index], row_index),
                         "digit_ink": _digit_ink(image, horizontal, local_lines[row_index], row_index),
                     }
@@ -175,7 +181,8 @@ def align_slots(questions: list[dict], slots: list[dict]) -> tuple[list[int], li
     return selected, skipped, float(previous[slot_count])
 
 
-def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path) -> dict:
+def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path,
+                tesseract: str | Path | None = None) -> dict:
     questions_candidate = json.loads(questions_json.read_text(encoding="utf-8"))
     if questions_candidate.get("status") != "unverified":
         raise ValueError("Expected unverified question extraction candidate")
@@ -187,13 +194,17 @@ def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path)
     if len({question["id"] for question in questions}) != len(questions):
         raise ValueError("Duplicate question IDs")
     ocr_candidate = json.loads(answers_ocr_json.read_text(encoding="utf-8"))
-    slots = read_slots(answers_pdf, ocr_candidate)
+    slots = read_slots(answers_pdf, ocr_candidate, tesseract)
     selected, skipped, cost = align_slots(questions, slots)
     mapped: list[dict] = []
     for question, slot_index in zip(questions, selected):
         slot = slots[slot_index]
         available = {option["number"] for option in question["options"]}
-        candidate_option = slot["answer_ocr"] if slot["answer_ocr"] in available else None
+        candidate_option = (
+            slot["answer_ocr"]
+            if slot["answer_digit_ink"] > 0 and slot["answer_ocr"] in available
+            else None
+        )
         flags: list[str] = []
         if slot["question_ocr"] != question["number"]:
             flags.append("question_ocr_unconfirmed")

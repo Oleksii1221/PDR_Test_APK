@@ -22,12 +22,13 @@ from .fetch import SOURCE_PAGE, fetch_current_sources, snapshot_local_sources
 from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
+from .reference_audit import compare_reference_answers
 from .review import UI_DIR, build_review_workspace
 from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
 
-CANDIDATE_REVISION = 4
+CANDIDATE_REVISION = 6
 
 
 def _sha256(path: Path) -> str:
@@ -252,6 +253,7 @@ def prepare_current_update(
             candidate / "questions-candidate.json",
             candidate / "answers-ocr-candidate.json",
             answers_pdf,
+            tesseract,
         )
         mapping = _add_visual_suggestions(candidate, answers_pdf, mapping)
         _write_mapping(mapping, candidate)
@@ -298,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     map_parser.add_argument("--questions", type=Path, required=True)
     map_parser.add_argument("--ocr", type=Path, required=True)
     map_parser.add_argument("--answers-pdf", type=Path, required=True)
+    map_parser.add_argument("--tesseract")
     map_parser.add_argument("--out", type=Path, default=Path("build/import"))
     review_parser = subparsers.add_parser("review", help="Build a local answer and explanation review page")
     review_parser.add_argument("--questions", type=Path, required=True)
@@ -321,6 +324,10 @@ def main(argv: list[str] | None = None) -> int:
     diff_parser.add_argument("--old", type=Path, required=True, help="Previous candidate directory")
     diff_parser.add_argument("--new", type=Path, required=True, help="New candidate directory")
     diff_parser.add_argument("--out", type=Path, required=True, help="JSON change report")
+    audit_parser = subparsers.add_parser("audit-reference", help="Compare an independent answer reading for review triage")
+    audit_parser.add_argument("--mapping", type=Path, required=True)
+    audit_parser.add_argument("--reference", type=Path, required=True)
+    audit_parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -341,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Built reviewed package {package['dataset_version']} with {package['question_count']} questions")
             return 0
         if args.command == "map-answers":
-            mapping = map_answers(args.questions, args.ocr, args.answers_pdf)
+            mapping = map_answers(args.questions, args.ocr, args.answers_pdf, args.tesseract)
             questions = json.loads(args.questions.read_text(encoding="utf-8"))
             ocr = json.loads(args.ocr.read_text(encoding="utf-8"))
             mapping = suggest_visual_digits(args.answers_pdf, ocr, questions, mapping)
@@ -373,6 +380,15 @@ def main(argv: list[str] | None = None) -> int:
             report = compare_candidates(args.old, args.new)
             _write_json(args.out, report)
             print(f"Changed {report['changed_question_count']} question IDs; report at {args.out}")
+            return 0
+        if args.command == "audit-reference":
+            report = compare_reference_answers(args.mapping, args.reference)
+            _write_json(args.out, report)
+            print(
+                f"Diagnostic only: {len(report['ocr_disagreements'])} OCR disagreements, "
+                f"{len(report['visual_disagreements'])} visual disagreements, "
+                f"{len(report['no_hint'])} without a hint; report at {args.out}"
+            )
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")

@@ -47,7 +47,7 @@ For PDFs downloaded separately from the official page, run the same pipeline wit
 This creates a separate `-local` snapshot and marks its freshness as unverified. It never updates `sources/official/current.json` or claims to have fetched the PDFs itself. Repeating `refresh` for the same source and importer revision also refreshes changed review-page controls without re-extracting the PDFs or replacing scan images.
 The review page for this local version is under `build/updates/<source-version>-local-import<revision>/review/`; serve that directory with `python -m http.server 8765 --bind 127.0.0.1 --directory <review-directory>` and open `http://127.0.0.1:8765`.
 
-The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. With digit-region alignment, OCR suggested 2060 in-range answers; every suggestion still needs confirmation against the scan, and 272 answers remain unreadable to this OCR pass.
+The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. Separating printed question-number cells raised exact number readings from 1190 to 2150 and corrected 16 answer-cell alignments. Rejecting OCR digits from cells with no visible digit-region ink leaves 2059 in-range answer suggestions; every suggestion still needs confirmation against the scan, and 273 answers remain unreadable to this OCR pass.
 
 ## Compare source versions
 
@@ -87,9 +87,22 @@ To inspect the scan beside every question and record reviewed answers and explan
 
 Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. For faint scan cells, the page can enlarge the image and increase display contrast without changing its source file. The reviewer may insert an OCR or visual hint into the answer field, but this never confirms the scan; **Зберегти і далі** advances only after explicit confirmation. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files for inspection. Its storage and backups are tied to the exact answer-cell mapping as well as both PDFs. After a mapping correction, use `carry-review` to transfer only unchanged, checked rows; importing an old backup directly is rejected. Keep the review directory and backups private. The package command accepts the JSON backup, not the CSV exports.
 
-On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2060 in-range OCR digits; the other 272 have no usable OCR answer. The visual method adds 225 **unverified** suggestions among those 272, leaving 47 without either suggestion. Digit-region ink scoring corrected seven previously misaligned cells; their positions were checked against the scan. The scan is skewed, and either method can still be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete JSON review backup. Future versions must be compared against the previous reviewed version before publication.
+On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2059 in-range OCR digits; the other 273 have no usable OCR answer. The visual method adds 223 **unverified** suggestions among those 273, leaving 50 without either suggestion. Digit-region ink scoring corrected seven earlier misaligned cells. Separate OCR of printed question-number cells corrected 16 more cells in sections 35 and 52; those positions were checked against the scan. Four OCR digits previously came from neighboring cells rather than the mapped digit region and are now withheld. Several local scan cells appear blank, including 35:54 and 35:56; do not infer their answers from a neighboring cell or an independent dataset. The scan is skewed, and either method can still be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete JSON review backup. Future versions must be compared against the previous reviewed version before publication.
 
-The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
+The official PDFs contain no per-question explanations. [Green Way's editorial policy](https://green-way.com.ua/uk/test-pdd/editorial-policy) says its experts write and review its explanations using legislation, official resolutions, and HSC releases. Their texts are a separate editorial layer, not a downloadable official HSC explanation key. Our explanations require original writing and review linked to current PDR provisions.
+
+## Compare a separate answer reading
+
+If a separately obtained answer dataset is available, compare it with our scan suggestions to prioritize manual review. The optional input shown below uses `questions.json` with `section`, `number`, and `correctNumber` fields. Keep any third-party data outside Git and check its terms before use.
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli audit-reference `
+  --mapping build\updates\<version>\candidate\answers-mapped-candidate.json `
+  --reference sources\reference-pdr-test\data\questions.json `
+  --out build\reference-audit.json
+```
+
+The report lists OCR disagreements, visual-hint disagreements, and cells without a hint. Matching readings are useful diagnostics but do not approve an answer; the scanned official table remains the source for review. Section 33 in the independent dataset may be split into subtopics, while the official PDF uses continuous question numbers. The audit normalizes those IDs and rejects a reference with missing or duplicate IDs. Neither the reference dataset nor its answers enter the site package.
 
 ## Reuse reviews after a source update
 

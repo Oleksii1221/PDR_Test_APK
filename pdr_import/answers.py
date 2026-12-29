@@ -150,6 +150,51 @@ def _tesseract_path(explicit: str | Path | None) -> str:
     raise FileNotFoundError("Tesseract OCR is required; pass --tesseract PATH")
 
 
+def recognize_separated_cells(
+    image: np.ndarray, horizontal: list[int], local_lines: list[list[int]],
+    row_indices: list[int], tesseract: str | Path | None = None,
+) -> dict[int, list[int | None]]:
+    """OCR number cells with wide gaps so adjacent question numbers do not merge."""
+    from io import BytesIO
+
+    pitch_x, pitch_y = 200, 104
+    result: dict[int, list[int | None]] = {}
+    for first in range(0, len(row_indices), 2):
+        batch = row_indices[first:first + 2]
+        canvas = Image.new("L", (8 * pitch_x, len(batch) * pitch_y), 255)
+        for batch_row, row in enumerate(batch):
+            y0, y1 = horizontal[row] + 8, horizontal[row + 1] - 8
+            for column in range(8):
+                x0, x1 = local_lines[row][column] + 6, local_lines[row][column + 1] - 6
+                crop = image[y0:y1, x0:x1]
+                if crop.shape[1] > pitch_x - 20 or crop.shape[0] > pitch_y - 20:
+                    raise ValueError("Answer grid cell exceeds separated OCR spacing")
+                canvas.paste(Image.fromarray(crop), (column * pitch_x + 10, batch_row * pitch_y + 10))
+        encoded = BytesIO()
+        canvas.save(encoded, format="PNG")
+        process = subprocess.run(
+            [_tesseract_path(tesseract), "stdin", "stdout", "--psm", "6", "-l", "eng",
+             "-c", "tessedit_char_whitelist=0123456789", "tsv"],
+            input=encoded.getvalue(), capture_output=True, check=True,
+        )
+        cells: list[list[list[tuple[int, str]]]] = [[[] for _ in range(8)] for _ in batch]
+        for token in csv.DictReader(StringIO(process.stdout.decode("utf-8-sig")), delimiter="\t"):
+            value = token["text"].strip()
+            if not value.isdigit():
+                continue
+            x = int(token["left"]) + int(token["width"]) // 2
+            y = int(token["top"]) + int(token["height"]) // 2
+            batch_row, column = y // pitch_y, x // pitch_x
+            if 0 <= batch_row < len(batch) and 0 <= column < 8:
+                cells[batch_row][column].append((x, value))
+        for batch_row, row in enumerate(batch):
+            result[row] = []
+            for tokens in cells[batch_row]:
+                value = "".join(text for _, text in sorted(tokens))
+                result[row].append(int(value) if value and len(value) <= 3 else None)
+    return result
+
+
 def read_table_page(
     image: np.ndarray,
     page_number: int,
