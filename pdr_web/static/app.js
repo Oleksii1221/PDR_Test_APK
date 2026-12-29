@@ -10,18 +10,65 @@ async function request(url, options = {}) {
   });
   let payload;
   try { payload = await response.json(); } catch { payload = {}; }
-  if (!response.ok) throw new Error(payload.detail || `Помилка сервера (${response.status})`);
+  if (!response.ok) {
+    const failure = new Error(payload.detail || `Помилка сервера (${response.status})`);
+    failure.status = response.status;
+    throw failure;
+  }
   return payload;
 }
 
 function show(name) {
-  for (const id of ["welcome", "exam", "result"]) $(id).classList.toggle("hidden", id !== name);
+  for (const id of ["login", "welcome", "exam", "result"]) $(id).classList.toggle("hidden", id !== name);
   $("global-error").classList.add("hidden");
 }
 
 function error(message) {
   $("global-error").textContent = message;
   $("global-error").classList.remove("hidden");
+}
+
+function showAccount(account) {
+  if (!account.active) {
+    clearInterval(timerHandle);
+    attempt = null;
+    sessionStorage.removeItem("pdr-attempt-id");
+    $("account-label").textContent = account.authenticated ? account.username : "";
+    $("logout-button").classList.toggle("hidden", !account.authenticated);
+    $("login-status").textContent = account.authenticated ? "Термін доступу завершився. Зверніться до адміністратора для продовження." : "";
+    show("login");
+    return false;
+  }
+  const expiry = new Date(account.access_until * 1000).toLocaleDateString("uk-UA");
+  $("account-label").textContent = `${account.username} · доступ до ${expiry}`;
+  $("logout-button").classList.remove("hidden");
+  show("welcome");
+  return true;
+}
+
+async function handleFailure(failure) {
+  if (failure.status === 401 || failure.status === 403) showAccount(await request("/api/account"));
+  else error(failure.message);
+}
+
+async function loadAccount() {
+  const account = await request("/api/account");
+  if (!showAccount(account)) return;
+  const info = await request("/api/info");
+  const demo = info.dataset_version.startsWith("synthetic-");
+  $("source-label").textContent = demo ? "Демонстраційний режим · тестові дані" : "Питання з офіційної бази ГСЦ МВС";
+  $("welcome-status").textContent = demo ? "Це демо інтерфейсу з вигаданими питаннями." : `У базі ${info.question_pool} перевірених питань.`;
+  const saved = sessionStorage.getItem("pdr-attempt-id");
+  if (saved) {
+    try {
+      attempt = await request(`/api/exams/${encodeURIComponent(saved)}`);
+      timerHandle = setInterval(renderTimer, 1000);
+      render();
+    } catch (failure) {
+      sessionStorage.removeItem("pdr-attempt-id");
+      if (failure.status === 403 || failure.status === 401) await handleFailure(failure);
+    }
+  }
 }
 
 function optionText(question, number) {
@@ -43,7 +90,7 @@ async function refreshAttempt() {
   try {
     attempt = await request(`/api/exams/${encodeURIComponent(attempt.attempt_id)}`);
     render();
-  } catch (failure) { error(failure.message); }
+  } catch (failure) { await handleFailure(failure); }
 }
 
 function renderNavigation() {
@@ -167,8 +214,8 @@ async function submitAnswer(questionId, option) {
     });
     render();
   } catch (failure) {
-    if (failure.message.includes("finished") || failure.message.includes("answered")) await refreshAttempt();
-    else error(failure.message);
+    if (failure.status === 409) await refreshAttempt();
+    else await handleFailure(failure);
   }
 }
 
@@ -182,7 +229,7 @@ async function startExam() {
     clearInterval(timerHandle);
     timerHandle = setInterval(renderTimer, 1000);
     render();
-  } catch (failure) { error(failure.message); }
+  } catch (failure) { await handleFailure(failure); }
   finally {
     $("start-button").disabled = false;
     $("welcome-status").textContent = "";
@@ -201,20 +248,24 @@ $("finish-button").addEventListener("click", async () => {
   try {
     attempt = await request(`/api/exams/${encodeURIComponent(attempt.attempt_id)}/finish`, { method: "POST" });
     render();
-  } catch (failure) { error(failure.message); }
+  } catch (failure) { await handleFailure(failure); }
 });
 
-(async () => {
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("login-status").textContent = "Перевіряємо доступ…";
   try {
-    const info = await request("/api/info");
-    const demo = info.dataset_version.startsWith("synthetic-");
-    $("source-label").textContent = demo ? "Демонстраційний режим · тестові дані" : "Питання з офіційної бази ГСЦ МВС";
-    $("welcome-status").textContent = demo ? "Це демо інтерфейсу з вигаданими питаннями." : `У базі ${info.question_pool} перевірених питань.`;
-    const saved = sessionStorage.getItem("pdr-attempt-id");
-    if (saved) {
-      attempt = await request(`/api/exams/${encodeURIComponent(saved)}`);
-      timerHandle = setInterval(renderTimer, 1000);
-      render();
-    }
-  } catch (failure) { error(failure.message); }
-})();
+    const account = await request("/api/login", { method: "POST", body: JSON.stringify({
+      username: $("login-name").value, password: $("login-password").value,
+    }) });
+    $("login-password").value = "";
+    if (showAccount(account)) await loadAccount();
+  } catch (failure) {
+    $("login-status").textContent = failure.status === 429 ? "Забагато спроб входу. Спробуйте пізніше." : "Неправильний логін або пароль.";
+  }
+});
+$("logout-button").addEventListener("click", async () => {
+  await request("/api/logout", { method: "POST" });
+  showAccount({ authenticated: false, active: false });
+});
+loadAccount().catch((failure) => error(failure.message));

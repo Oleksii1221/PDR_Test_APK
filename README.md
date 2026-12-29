@@ -11,8 +11,21 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -e ".[test]"
 $env:PDR_DATASET_PATH = "C:\path\to\reviewed-package\dataset.json"
 $env:PDR_DATABASE_PATH = "data\attempts.sqlite3"
+$env:PDR_COOKIE_SECURE = "0" # only for local HTTP preview
 .\.venv\Scripts\python.exe -m uvicorn pdr_web.app:app --host 127.0.0.1 --port 8000
 ```
+
+Create a login and grant access from a terminal using the same database path. The generated password is printed once; pass it to the user privately and do not store it in Git:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_web.admin create student@example.com --days 30
+.\.venv\Scripts\python.exe -m pdr_web.admin grant student@example.com --days 60
+.\.venv\Scripts\python.exe -m pdr_web.admin revoke student@example.com
+.\.venv\Scripts\python.exe -m pdr_web.admin reset-password student@example.com
+.\.venv\Scripts\python.exe -m pdr_web.admin list
+```
+
+`grant` sets a new expiry that many days from now; `revoke` ends access immediately. Only users with active access can start or continue exams and load question illustrations. Sessions belong to one user, expire after 30 days, and are invalidated when the password is reset. On a public host, use HTTPS and leave `PDR_COOKIE_SECURE` at its default value of `1`.
 
 Open `http://127.0.0.1:8000`. The site refuses an unverified question candidate. A real reviewed package has not yet been completed, so production deployment is pending answer-key and explanation review. Tests use 20 clearly synthetic questions and do not publish them as exam content:
 
@@ -22,4 +35,4 @@ Open `http://127.0.0.1:8000`. The site refuses an unverified question candidate.
 
 For an interface preview, run `python tools/create_demo_dataset.py` and point `PDR_DATASET_PATH` to `data/demo/dataset.json`. Every question and explanation in that dataset is explicitly marked as synthetic. The demo file stays outside Git.
 
-GitHub hosts this website's source in the `site` branch. GitHub Pages cannot execute this Python server; deployment needs a Python host. Subscription entitlements and payments are still pending the product/hosting decision and are not claimed as implemented.
+GitHub hosts this website's source in the `site` branch. GitHub Pages cannot execute this Python server; deployment needs a Python host. Access is granted manually for now; payment collection is not integrated.

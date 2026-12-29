@@ -12,11 +12,24 @@
     <div class="shell topbar-inner">
       <a class="brand" href="/" aria-label="Практика ПДР, головна">ПДР<span>практика</span></a>
       <span id="source-label" class="source-label">Тренажер теоретичного іспиту</span>
+      <div class="account-bar"><span id="account-label"></span><button id="logout-button" class="hidden" type="button">Вийти</button></div>
     </div>
   </header>
 
   <main class="shell">
-    <section id="welcome" class="welcome">
+    <section id="login" class="login-panel">
+      <div class="eyebrow">ДОСТУП ДО ТЕСТІВ</div>
+      <h1>Увійти до тренажера</h1>
+      <p>Доступ надається вручну. Введіть логін і пароль, які отримали від адміністратора.</p>
+      <form id="login-form">
+        <label>Логін <input id="login-name" name="username" autocomplete="username" required></label>
+        <label>Пароль <input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary-button" type="submit">Увійти</button>
+      </form>
+      <p id="login-status" role="status"></p>
+    </section>
+
+    <section id="welcome" class="welcome hidden">
       <div class="eyebrow">ПРОБНИЙ ІСПИТ</div>
       <h1>Перевір знання правил<br><em>у темпі справжнього іспиту.</em></h1>
       <p class="intro">20 питань, 20 хвилин. Після відповіді побачиш правильний варіант і пояснення з посиланням на ПДР.</p>

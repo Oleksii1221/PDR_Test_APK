@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -11,10 +10,15 @@ import sqlite3
 import time
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from .accounts import (
+    LoginBlocked, SESSION_SECONDS, connect as _connect, initialize_accounts,
+    login, logout, session_user,
+)
 
 
 QUESTION_COUNT = 20
@@ -26,6 +30,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 class AnswerInput(BaseModel):
     question_id: str
     option: int
+
+
+class LoginInput(BaseModel):
+    username: str = Field(min_length=3, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
 
 
 def _load_dataset(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
@@ -55,19 +64,8 @@ def _load_dataset(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
     return by_id, package["dataset_version"]
 
 
-@contextmanager
-def _connect(path: Path):
-    connection = sqlite3.connect(path, timeout=15)
-    connection.row_factory = sqlite3.Row
-    try:
-        with connection:
-            yield connection
-    finally:
-        connection.close()
-
-
 def _initialize_database(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    initialize_accounts(path)
     with _connect(path) as connection:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS attempts (
@@ -78,9 +76,13 @@ def _initialize_database(path: Path) -> None:
                 question_ids TEXT NOT NULL,
                 answers TEXT NOT NULL,
                 finished_at INTEGER,
-                finish_reason TEXT
+                finish_reason TEXT,
+                account_id INTEGER REFERENCES users(id)
             )"""
         )
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(attempts)")}
+        if "account_id" not in columns:
+            connection.execute("ALTER TABLE attempts ADD COLUMN account_id INTEGER REFERENCES users(id)")
 
 
 def _public_question(record: dict[str, Any]) -> dict[str, Any]:
@@ -125,13 +127,21 @@ def _result(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str,
     return result
 
 
-def create_app(dataset_path: Path, database_path: Path) -> FastAPI:
+def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = True) -> FastAPI:
     dataset_path = Path(dataset_path).resolve()
     database_path = Path(database_path).resolve()
     questions, version = _load_dataset(dataset_path)
     _initialize_database(database_path)
     app = FastAPI(title="Практика ПДР", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    def require_access(request: Request) -> dict:
+        user = session_user(database_path, request.cookies.get("pdr_session"))
+        if user is None:
+            raise HTTPException(401, "Sign in to continue")
+        if user["access_until"] <= int(time.time()):
+            raise HTTPException(403, "Subscription has expired")
+        return user
 
     @app.get("/")
     def index() -> FileResponse:
@@ -147,8 +157,37 @@ def create_app(dataset_path: Path, database_path: Path) -> FastAPI:
             "max_mistakes": MAX_MISTAKES,
         }
 
+    @app.get("/api/account")
+    def account(request: Request) -> dict[str, Any]:
+        user = session_user(database_path, request.cookies.get("pdr_session"))
+        if user is None:
+            return {"authenticated": False, "active": False}
+        return {"authenticated": True, "active": user["access_until"] > int(time.time()),
+                "username": user["username"], "access_until": user["access_until"]}
+
+    @app.post("/api/login")
+    def sign_in(item: LoginInput, request: Request, response: Response) -> dict[str, Any]:
+        try:
+            result = login(database_path, item.username, item.password,
+                           request.client.host if request.client else "unknown")
+        except LoginBlocked as error:
+            raise HTTPException(429, "Too many sign-in attempts; try again later") from error
+        if result is None:
+            raise HTTPException(401, "Invalid login or password")
+        token, user = result
+        response.set_cookie("pdr_session", token, max_age=SESSION_SECONDS, httponly=True,
+                            secure=cookie_secure, samesite="lax", path="/")
+        return {"authenticated": True, "active": user["access_until"] > int(time.time()),
+                "username": user["username"], "access_until": user["access_until"]}
+
+    @app.post("/api/logout")
+    def sign_out(request: Request, response: Response) -> dict[str, bool]:
+        logout(database_path, request.cookies.get("pdr_session"))
+        response.delete_cookie("pdr_session", path="/", secure=cookie_secure, httponly=True, samesite="lax")
+        return {"authenticated": False, "active": False}
+
     @app.get("/api/images/{filename}")
-    def image(filename: str) -> FileResponse:
+    def image(filename: str, user: dict = Depends(require_access)) -> FileResponse:
         if filename != Path(filename).name or not filename.endswith(".webp"):
             raise HTTPException(404)
         path = dataset_path.parent / "illustrations" / filename
@@ -157,47 +196,51 @@ def create_app(dataset_path: Path, database_path: Path) -> FastAPI:
         return FileResponse(path, media_type="image/webp")
 
     @app.post("/api/exams")
-    def start_exam() -> dict[str, Any]:
+    def start_exam(user: dict = Depends(require_access)) -> dict[str, Any]:
         selected = secrets.SystemRandom().sample(list(questions), QUESTION_COUNT)
         now = int(time.time())
         attempt_id = secrets.token_urlsafe(32)
         with _connect(database_path) as connection:
             connection.execute(
-                "INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
-                (attempt_id, version, now, now + EXAM_SECONDS, json.dumps(selected), "{}"),
+                """INSERT INTO attempts (id, dataset_version, started_at, expires_at,
+                    question_ids, answers, finished_at, finish_reason, account_id)
+                    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)""",
+                (attempt_id, version, now, now + EXAM_SECONDS, json.dumps(selected), "{}", user["id"]),
             )
             row = connection.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
         return _result(row, questions)
 
-    def find_attempt(connection: sqlite3.Connection, attempt_id: str) -> sqlite3.Row:
-        row = connection.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
+    def find_attempt(connection: sqlite3.Connection, attempt_id: str, account_id: int) -> sqlite3.Row:
+        row = connection.execute(
+            "SELECT * FROM attempts WHERE id = ? AND account_id = ?", (attempt_id, account_id)
+        ).fetchone()
         if row is None:
             raise HTTPException(404, "Exam not found")
         if row["dataset_version"] != version:
             raise HTTPException(409, "This exam uses an older dataset")
         return row
 
-    def finish_if_expired(connection: sqlite3.Connection, row: sqlite3.Row) -> sqlite3.Row:
+    def finish_if_expired(connection: sqlite3.Connection, row: sqlite3.Row, account_id: int) -> sqlite3.Row:
         if row["finished_at"] is None and int(time.time()) >= row["expires_at"]:
             connection.execute(
                 "UPDATE attempts SET finished_at = ?, finish_reason = 'timeout' WHERE id = ?",
                 (row["expires_at"], row["id"]),
             )
-            return find_attempt(connection, row["id"])
+            return find_attempt(connection, row["id"], account_id)
         return row
 
     @app.get("/api/exams/{attempt_id}")
-    def get_exam(attempt_id: str) -> dict[str, Any]:
+    def get_exam(attempt_id: str, user: dict = Depends(require_access)) -> dict[str, Any]:
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = finish_if_expired(connection, find_attempt(connection, attempt_id))
+            row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
             return _result(row, questions)
 
     @app.post("/api/exams/{attempt_id}/answers")
-    def answer_exam(attempt_id: str, item: AnswerInput) -> dict[str, Any]:
+    def answer_exam(attempt_id: str, item: AnswerInput, user: dict = Depends(require_access)) -> dict[str, Any]:
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = finish_if_expired(connection, find_attempt(connection, attempt_id))
+            row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
             if row["finished_at"] is not None:
                 # Preserve the timeout transition before returning a conflict.
                 connection.commit()
@@ -226,20 +269,20 @@ def create_app(dataset_path: Path, database_path: Path) -> FastAPI:
                 "UPDATE attempts SET answers = ?, finished_at = ?, finish_reason = ? WHERE id = ?",
                 (json.dumps(answers, ensure_ascii=False), finished_at, reason, attempt_id),
             )
-            row = find_attempt(connection, attempt_id)
+            row = find_attempt(connection, attempt_id, user["id"])
             return _result(row, questions)
 
     @app.post("/api/exams/{attempt_id}/finish")
-    def finish_exam(attempt_id: str) -> dict[str, Any]:
+    def finish_exam(attempt_id: str, user: dict = Depends(require_access)) -> dict[str, Any]:
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = finish_if_expired(connection, find_attempt(connection, attempt_id))
+            row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
             if row["finished_at"] is None:
                 connection.execute(
                     "UPDATE attempts SET finished_at = ?, finish_reason = 'stopped' WHERE id = ?",
                     (int(time.time()), attempt_id),
                 )
-                row = find_attempt(connection, attempt_id)
+                row = find_attempt(connection, attempt_id, user["id"])
             return _result(row, questions)
 
     return app
@@ -250,7 +293,8 @@ def from_environment() -> FastAPI:
     if not dataset:
         raise RuntimeError("Set PDR_DATASET_PATH to a reviewed package dataset.json")
     database = os.environ.get("PDR_DATABASE_PATH", "data/exams.sqlite3")
-    return create_app(Path(dataset), Path(database))
+    secure = os.environ.get("PDR_COOKIE_SECURE", "1") != "0"
+    return create_app(Path(dataset), Path(database), cookie_secure=secure)
 
 
 app = from_environment() if os.environ.get("PDR_DATASET_PATH") else None

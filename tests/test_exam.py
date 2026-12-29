@@ -7,6 +7,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from pdr_web.accounts import create_user, reset_password, set_access
 from pdr_web.app import create_app
 
 
@@ -44,7 +45,11 @@ class ExamTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        self.client = TestClient(create_app(self.dataset, self.database))
+        self.app = create_app(self.dataset, self.database, cookie_secure=False)
+        self.client = TestClient(self.app)
+        self.password = create_user(self.database, "student", days=30)
+        response = self.client.post("/api/login", json={"username": "student", "password": self.password})
+        self.assertEqual(response.status_code, 200)
 
     def _start(self):
         response = self.client.post("/api/exams")
@@ -109,6 +114,64 @@ class ExamTests(unittest.TestCase):
         self.dataset.write_text(json.dumps(package), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Only reviewed packages"):
             create_app(self.dataset, self.database)
+
+    def test_requires_active_access_and_protects_images(self):
+        visitor = TestClient(self.app)
+        self.assertEqual(visitor.post("/api/exams").status_code, 401)
+        self.assertEqual(visitor.get("/api/images/example.webp").status_code, 401)
+        self.assertFalse(visitor.get("/api/account").json()["authenticated"])
+        set_access(self.database, "student", 0)
+        self.assertEqual(self.client.post("/api/exams").status_code, 403)
+        self.assertFalse(self.client.get("/api/account").json()["active"])
+
+    def test_exam_belongs_to_account_and_revocation_takes_effect(self):
+        exam = self._start()
+        other_password = create_user(self.database, "other", days=30)
+        other = TestClient(self.app)
+        self.assertEqual(other.post("/api/login", json={
+            "username": "other", "password": other_password,
+        }).status_code, 200)
+        self.assertEqual(other.get(f"/api/exams/{exam['attempt_id']}").status_code, 404)
+        self.assertEqual(other.post(f"/api/exams/{exam['attempt_id']}/finish").status_code, 404)
+        set_access(self.database, "student", 0)
+        self.assertEqual(self.client.get(f"/api/exams/{exam['attempt_id']}").status_code, 403)
+
+    def test_logout_ends_session(self):
+        self.assertEqual(self.client.post("/api/logout").status_code, 200)
+        self.assertEqual(self.client.post("/api/exams").status_code, 401)
+
+    def test_password_reset_invalidates_session(self):
+        new_password = reset_password(self.database, "student")
+        self.assertEqual(self.client.post("/api/exams").status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json={
+            "username": "student", "password": self.password,
+        }).status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json={
+            "username": "student", "password": new_password,
+        }).status_code, 200)
+
+    def test_rate_limits_repeated_wrong_passwords(self):
+        visitor = TestClient(self.app)
+        for _ in range(5):
+            self.assertEqual(visitor.post("/api/login", json={
+                "username": "student", "password": "wrong-password",
+            }).status_code, 401)
+        self.assertEqual(visitor.post("/api/login", json={
+            "username": "student", "password": self.password,
+        }).status_code, 429)
+
+    def test_existing_attempt_table_gains_account_owner(self):
+        old_database = self.dataset.parent / "old.sqlite3"
+        with closing(sqlite3.connect(old_database)) as connection:
+            connection.execute("""CREATE TABLE attempts (
+                id TEXT PRIMARY KEY, dataset_version TEXT NOT NULL, started_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL, question_ids TEXT NOT NULL, answers TEXT NOT NULL,
+                finished_at INTEGER, finish_reason TEXT
+            )""")
+        create_app(self.dataset, old_database, cookie_secure=False)
+        with closing(sqlite3.connect(old_database)) as connection:
+            names = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+        self.assertIn("account_id", names)
 
 
 if __name__ == "__main__":
