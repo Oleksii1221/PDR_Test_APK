@@ -9,6 +9,7 @@ from dataclasses import asdict
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -17,6 +18,7 @@ import tempfile
 import pypdfium2 as pdfium
 
 from .answers import extract_answer_tables
+from .diff import compare_candidates
 from .fetch import SOURCE_PAGE, fetch_current_sources, snapshot_local_sources
 from .mapping import map_answers
 from .package import build_package
@@ -155,6 +157,18 @@ def _write_mapping(mapping: dict, output_dir: Path) -> None:
             )
 
 
+def _write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        json.dump(data, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def prepare_current_update(
     sources_dir: Path, output_root: Path, page_url: str, tesseract: str | None = None,
     local_questions: Path | None = None, local_answers: Path | None = None,
@@ -170,11 +184,19 @@ def prepare_current_update(
     version = manifest["version"]
     snapshot = sources_dir / version
     target = output_root / version
+    pointer_path = output_root / "latest-prepared.json"
+    previous_version = None
+    if pointer_path.is_file():
+        previous_version = json.loads(pointer_path.read_text(encoding="utf-8"))["version"]
+        if not isinstance(previous_version, str) or previous_version in {".", ".."} or Path(previous_version).name != previous_version:
+            raise ValueError("Invalid previous prepared version")
     if target.exists():
         if all((target / path).is_file() for path in (
             "manifest.json", "candidate/questions-candidate.json",
             "candidate/answers-mapped-candidate.json", "review/review-data.json",
         )) and json.loads((target / "manifest.json").read_text(encoding="utf-8")) == manifest:
+            if previous_version is None:
+                _write_json_atomic(pointer_path, {"version": version})
             return "unchanged", target
         raise FileExistsError(f"Incomplete update destination already exists: {target}")
     output_root.mkdir(parents=True, exist_ok=True)
@@ -193,6 +215,11 @@ def prepare_current_update(
             answers_pdf,
         )
         _write_mapping(mapping, candidate)
+        if previous_version and previous_version != version:
+            previous = output_root / previous_version / "candidate"
+            if not previous.is_dir():
+                raise ValueError(f"Previous prepared candidate is missing: {previous}")
+            _write_json(staging / "changes.json", compare_candidates(previous, candidate))
         build_review_workspace(
             candidate / "questions-candidate.json",
             candidate / "answers-mapped-candidate.json",
@@ -202,6 +229,7 @@ def prepare_current_update(
         )
         shutil.copy2(snapshot / "manifest.json", staging / "manifest.json")
         staging.rename(target)
+    _write_json_atomic(pointer_path, {"version": version})
     return "prepared", target
 
 
@@ -244,6 +272,10 @@ def main(argv: list[str] | None = None) -> int:
     refresh_parser.add_argument("--tesseract")
     refresh_parser.add_argument("--local-questions", type=Path, help="Explicitly supplied question PDF; freshness unverified")
     refresh_parser.add_argument("--local-answers", type=Path, help="Explicitly supplied answer PDF; freshness unverified")
+    diff_parser = subparsers.add_parser("diff", help="Compare two unverified question imports")
+    diff_parser.add_argument("--old", type=Path, required=True, help="Previous candidate directory")
+    diff_parser.add_argument("--new", type=Path, required=True, help="New candidate directory")
+    diff_parser.add_argument("--out", type=Path, required=True, help="JSON change report")
     args = parser.parse_args(argv)
     if args.command in {"questions", "answers"} and not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
@@ -283,6 +315,11 @@ def main(argv: list[str] | None = None) -> int:
                 args.local_questions, args.local_answers,
             )
             print(f"{status.capitalize()} unverified update at {target}")
+            return 0
+        if args.command == "diff":
+            report = compare_candidates(args.old, args.new)
+            _write_json(args.out, report)
+            print(f"Changed {report['changed_question_count']} question IDs; report at {args.out}")
             return 0
         manifest = fetch_current_sources(args.out, args.page_url)
         print(f"Downloaded source snapshot {manifest['version']}")

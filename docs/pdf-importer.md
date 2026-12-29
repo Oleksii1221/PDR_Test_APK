@@ -49,6 +49,21 @@ The reviewed page for this local version is under `build/updates/<version>-local
 
 The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. OCR suggested 2059 in-range answers; every suggestion still needs confirmation against the scan, and 273 answers remain unreadable to this OCR pass.
 
+## Compare source versions
+
+The next successfully prepared version gets `changes.json` beside its `manifest.json`. It compares question text, choices, illustration bytes, and OCR answer suggestions with the previous prepared version recorded in `build/updates/latest-prepared.json`. That pointer tracks only **prepared candidates**, never the website's approved dataset. A changed answer PDF sets `requires_full_answer_review` even if all recognized digits appear unchanged.
+
+You can also compare two candidate directories directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli diff `
+  --old build\updates\<old-version>\candidate `
+  --new build\updates\<new-version>\candidate `
+  --out build\changes.json
+```
+
+The report is an unverified review aid. A zero `changed_question_count` means the extracted question fields matched; it does not certify that the official PDFs or correct answers are unchanged.
+
 Outputs in `build/import/`:
 
 - `questions-candidate.json`: question text, numbered choices, source locations, and optional illustration paths.

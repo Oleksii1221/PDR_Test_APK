@@ -45,6 +45,26 @@ class RefreshTests(unittest.TestCase):
                 status, _ = prepare_current_update(source, output, "https://hsc.gov.ua/test")
                 self.assertEqual(status, "unchanged")
                 self.assertEqual(extract.call_count, 1)
+            self.assertEqual(json.loads((output / "latest-prepared.json").read_text(encoding="utf-8"))["version"], "hsc-test")
+
+            next_snapshot = source / "hsc-next"
+            next_snapshot.mkdir()
+            (next_snapshot / "questions.pdf").write_bytes(b"new questions")
+            (next_snapshot / "answers.pdf").write_bytes(b"new answers")
+            next_manifest = {"version": "hsc-next", "pdfs": {"questions": {}, "answers": {}}}
+            (next_snapshot / "manifest.json").write_text(json.dumps(next_manifest), encoding="utf-8")
+            diff = {"status": "unverified_diff", "changed_question_count": 1}
+            with patch("pdr_import.cli.fetch_current_sources", return_value=next_manifest), \
+                    patch("pdr_import.cli.import_questions", side_effect=questions), \
+                    patch("pdr_import.cli.import_answers", side_effect=answers), \
+                    patch("pdr_import.cli.map_answers", return_value={"answers": []}), \
+                    patch("pdr_import.cli.build_review_workspace", side_effect=review), \
+                    patch("pdr_import.cli.compare_candidates", return_value=diff) as compare:
+                status, target = prepare_current_update(source, output, "https://hsc.gov.ua/test")
+            self.assertEqual(status, "prepared")
+            self.assertEqual(json.loads((target / "changes.json").read_text(encoding="utf-8")), diff)
+            self.assertEqual(json.loads((output / "latest-prepared.json").read_text(encoding="utf-8"))["version"], "hsc-next")
+            self.assertEqual(compare.call_count, 1)
 
             failed_root = root / "failed-updates"
             with patch("pdr_import.cli.fetch_current_sources", return_value=manifest), \
