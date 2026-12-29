@@ -110,6 +110,11 @@ def fetch_current_sources(destination: Path, page_url: str = SOURCE_PAGE) -> dic
         "questions": (questions_url, _download(questions_url)),
         "answers": (answers_url, _download(answers_url)),
     }
+    # The page can change while the two large files are downloading. Never
+    # label a mixed pair as one official revision.
+    current_page = _download(page_url).decode("utf-8", errors="replace")
+    if discover_pdf_urls(current_page, page_url) != (questions_url, answers_url, order):
+        raise ValueError("HSC source links or order changed during download; retry")
     return _store_sources(destination, files, order, page_url, local=False)
 
 
@@ -146,11 +151,6 @@ def _store_sources(
     if local:
         version += "-local"
     snapshot = destination / version
-    snapshot.mkdir(parents=True, exist_ok=True)
-    for kind, (_, data) in files.items():
-        target = snapshot / f"{kind}.pdf"
-        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != hashes[kind]:
-            _save_atomic(target, data)
     manifest = {
         "version": version,
         "order": order,
@@ -162,7 +162,26 @@ def _store_sources(
     }
     if local:
         manifest["provenance"] = "user_supplied_local_pdf; freshness_unverified"
-    _save_atomic(snapshot / "manifest.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    destination.mkdir(parents=True, exist_ok=True)
+    if snapshot.exists():
+        for kind in files:
+            target = snapshot / f"{kind}.pdf"
+            if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != hashes[kind]:
+                raise ValueError(f"Existing source snapshot is incomplete or corrupted: {snapshot}")
+        stored_manifest = snapshot / "manifest.json"
+        if not stored_manifest.is_file():
+            raise ValueError(f"Existing source snapshot is incomplete: {snapshot}")
+        if json.loads(stored_manifest.read_text(encoding="utf-8")) != manifest:
+            raise ValueError(f"Existing source snapshot has different provenance: {snapshot}")
+    else:
+        with tempfile.TemporaryDirectory(prefix=".pdr-source-", dir=destination) as temporary:
+            staging = Path(temporary) / version
+            staging.mkdir()
+            for kind, (_, data) in files.items():
+                (staging / f"{kind}.pdf").write_bytes(data)
+            (staging / "manifest.json").write_bytes(manifest_bytes)
+            staging.rename(snapshot)
     if not local:
-        _save_atomic(destination / "current.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        _save_atomic(destination / "current.json", manifest_bytes)
     return manifest

@@ -26,7 +26,7 @@ Tesseract can be passed explicitly with `--tesseract` if it is not on `PATH`. Th
   --out build\import
 ```
 
-The fetch command reads the current links from the HSC page, validates both PDFs, stores an immutable hash-named snapshot, and updates `sources/official/current.json` last. The server currently returns HTTP 403 to command-line requests from this machine. In that case the command exits with an error and does not change the active snapshot. The two official PDFs can also be supplied as local files to the import commands.
+The fetch command reads the current links from the HSC page, downloads both PDFs, then checks the page again. If the links or order changed mid-download, it stops and can be retried. It validates both PDFs, writes a complete hash-named snapshot in a temporary directory, and updates `sources/official/current.json` last. A failed write leaves no partial snapshot. The server currently returns HTTP 403 to command-line requests from this machine. In that case the command exits with an error and does not change the active snapshot. The two official PDFs can also be supplied as local files to the import commands.
 
 Once the official server allows command-line downloads, one command can fetch both PDFs, extract questions and illustrations, OCR and map the answer table, and build a local review page:
 
