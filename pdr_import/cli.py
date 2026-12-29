@@ -24,6 +24,7 @@ from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
 from .review import build_review_workspace
+from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
 
@@ -277,6 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     review_parser.add_argument("--ocr", type=Path, required=True)
     review_parser.add_argument("--answers-pdf", type=Path, required=True)
     review_parser.add_argument("--out", type=Path, required=True)
+    carry_parser = subparsers.add_parser("carry-review", help="Reuse reviewed rows unchanged in a new source version")
+    carry_parser.add_argument("--old-review", type=Path, required=True)
+    carry_parser.add_argument("--old-backup", type=Path, required=True)
+    carry_parser.add_argument("--new-review", type=Path, required=True)
+    carry_parser.add_argument("--out", type=Path, required=True)
     refresh_parser = subparsers.add_parser("refresh", help="Fetch current PDFs and prepare a review workspace")
     refresh_parser.add_argument("--sources", type=Path, default=Path("sources/official"))
     refresh_parser.add_argument("--out", type=Path, default=Path("build/updates"))
@@ -324,6 +330,10 @@ def main(argv: list[str] | None = None) -> int:
                 args.questions, args.mapping, args.ocr, args.answers_pdf, args.out
             )
             print(f"Prepared local review page for {result['question_count']} questions at {args.out}")
+            return 0
+        if args.command == "carry-review":
+            result = carry_review(args.old_review, args.old_backup, args.new_review, args.out)
+            print(f"Carried {result['carried']} of {result['old_reviewed']} reviewed rows; backup at {args.out}")
             return 0
         if args.command == "refresh":
             status, target = prepare_current_update(

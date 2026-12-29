@@ -91,6 +91,20 @@ On the current local HSC files (order №225, 29.10.2025), the question pass fou
 
 The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
 
+## Reuse reviews after a source update
+
+If a later **question** PDF changes while the **answer** PDF stays byte-for-byte identical, transfer previously checked rows to the new local review page:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli carry-review `
+  --old-review build\updates\<old-version>\review `
+  --old-backup sources\pdr-review-backup.json `
+  --new-review build\updates\<new-version>\review `
+  --out sources\carried-review-backup.json
+```
+
+Import `carried-review-backup.json` with **Відновити копію** on the new review page. Only rows with identical question text, options, illustration bytes, and answer-table coordinates are copied. A changed answer PDF stops the transfer entirely, even when OCR suggestions look the same. Changed or removed questions remain unreviewed. Keep both backup files private and do not overwrite the original.
+
 ## Build a site dataset after review
 
 The raw OCR file is never accepted as an answer key. Prepare two UTF-8 CSV files with one row for every question ID (for example `1:1`):
