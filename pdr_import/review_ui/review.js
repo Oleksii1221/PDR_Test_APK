@@ -176,6 +176,12 @@ async function start() {
     if (found < 0) message("Такого ID питання немає.", true);
     else { current = found; render(); }
   });
+  for (const [buttonId, className] of [["scan-contrast", "high-contrast"], ["scan-zoom", "zoomed"]]) {
+    $(buttonId).addEventListener("click", () => {
+      const active = $("scan").classList.toggle(className);
+      $(buttonId).setAttribute("aria-pressed", String(active));
+    });
+  }
   $("export-answers").addEventListener("click", exportAnswers);
   $("export-explanations").addEventListener("click", exportExplanations);
   $("export-backup").addEventListener("click", () => download("pdr-review-backup.json", JSON.stringify({

@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import tempfile
 from urllib.parse import urljoin, urlparse
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pypdfium2 as pdfium
@@ -81,11 +82,14 @@ def discover_pdf_urls(html: str, page_url: str = SOURCE_PAGE) -> tuple[str, str,
 
 def _download(url: str) -> bytes:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/pdf,text/html"})
-    with urlopen(request, timeout=45) as response:
-        data = response.read(MAX_PDF_BYTES + 1)
-        if len(data) > MAX_PDF_BYTES:
-            raise ValueError(f"PDF exceeds {MAX_PDF_BYTES} bytes: {url}")
-        return data
+    try:
+        with urlopen(request, timeout=45) as response:
+            data = response.read(MAX_PDF_BYTES + 1)
+            if len(data) > MAX_PDF_BYTES:
+                raise ValueError(f"PDF exceeds {MAX_PDF_BYTES} bytes: {url}")
+            return data
+    except HTTPError as error:
+        raise OSError(f"HTTP {error.code} while downloading {url}") from error
 
 
 def _save_atomic(path: Path, data: bytes) -> None:

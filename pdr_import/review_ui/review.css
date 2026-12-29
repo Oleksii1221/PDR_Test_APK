@@ -23,6 +23,10 @@ button.primary { background: #156044; color: white; border-color: #156044; margi
 button.primary:hover { background: #0b4932; }
 #question-images img { display: block; max-width: 100%; max-height: 330px; object-fit: contain; margin: .5rem 0; }
 #scan { max-width: 100%; width: auto; height: auto; image-rendering: auto; border: 1px solid #d6e0e8; background: #fff; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.scan-view { max-width: 100%; overflow: auto; }
+#scan.high-contrast { filter: contrast(4); }
+#scan.zoomed { width: 200%; max-width: none; }
 #options { padding-left: 1.7rem; }
 #options li { margin: .5rem 0; }
 fieldset { border: 1px solid #c8d5df; border-radius: 8px; margin: .8rem 0; }

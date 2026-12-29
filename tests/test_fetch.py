@@ -2,8 +2,9 @@ import unittest
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
+from urllib.error import HTTPError
 
-from pdr_import.fetch import discover_pdf_urls, snapshot_local_sources
+from pdr_import.fetch import _download, discover_pdf_urls, snapshot_local_sources
 
 
 class SourceDiscoveryTests(unittest.TestCase):
@@ -25,6 +26,12 @@ class SourceDiscoveryTests(unittest.TestCase):
         """
         with self.assertRaisesRegex(ValueError, "Unexpected PDF host"):
             discover_pdf_urls(html)
+
+    def test_http_error_identifies_blocked_source_url(self):
+        url = "https://hsc.gov.ua/questions.pdf"
+        with patch("pdr_import.fetch.urlopen", side_effect=HTTPError(url, 403, "Forbidden", {}, None)):
+            with self.assertRaisesRegex(OSError, "HTTP 403 while downloading https://hsc.gov.ua/questions.pdf"):
+                _download(url)
 
     def test_local_pdf_snapshot_does_not_claim_a_live_download(self):
         class Document:

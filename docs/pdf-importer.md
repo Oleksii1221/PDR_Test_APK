@@ -45,7 +45,7 @@ For PDFs downloaded separately from the official page, run the same pipeline wit
 ```
 
 This creates a separate `-local` snapshot and marks its freshness as unverified. It never updates `sources/official/current.json` or claims to have fetched the PDFs itself.
-The reviewed page for this local version is under `build/updates/<version>-local/review/`; serve that directory with `python -m http.server 8765 --directory <review-directory>` and open `http://127.0.0.1:8765`.
+The review page for this local version is under `build/updates/<version>-local/review/`; serve that directory with `python -m http.server 8765 --bind 127.0.0.1 --directory <review-directory>` and open `http://127.0.0.1:8765`.
 
 The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. OCR suggested 2059 in-range answers; every suggestion still needs confirmation against the scan, and 273 answers remain unreadable to this OCR pass.
 
@@ -82,10 +82,10 @@ To inspect the scan beside every question and record reviewed answers and explan
   --ocr build\import\answers-ocr-candidate.json `
   --answers-pdf sources\official\<version>\answers.pdf `
   --out build\review
-.\.venv\Scripts\python.exe -m http.server 8765 --directory build\review
+.\.venv\Scripts\python.exe -m http.server 8765 --bind 127.0.0.1 --directory build\review
 ```
 
-Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files. Keep the review directory and backups private. Incomplete CSV exports cannot pass the package validator.
+Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. For faint scan cells, the page can enlarge the image and increase display contrast without changing its source file. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files. Keep the review directory and backups private. Incomplete CSV exports cannot pass the package validator.
 
 On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2059 in-range OCR digits; the other 273 have no usable OCR answer. The visual method adds 224 **unverified** suggestions among those 273. The scan is skewed, and either method can be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete reviewed CSV. Future versions must be compared against the previous reviewed version before publication.
 

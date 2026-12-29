@@ -36,7 +36,14 @@
       <section class="card" aria-labelledby="review-heading">
         <h2 id="review-heading">Офіційний скан відповіді</h2>
         <p id="source-location"></p>
-        <img id="scan" alt="Фрагмент таблиці з номером питання і відповіддю; потрібна перевірка зі сканом">
+        <div class="scan-actions">
+          <button id="scan-contrast" type="button" aria-pressed="false">Підсилити контраст</button>
+          <button id="scan-zoom" type="button" aria-pressed="false">Збільшити скан</button>
+        </div>
+        <div class="scan-view">
+          <img id="scan" alt="Фрагмент таблиці з номером питання і відповіддю; потрібна перевірка зі сканом">
+        </div>
+        <p class="hint">Контраст і масштаб змінюють лише вигляд скану на екрані.</p>
         <p id="ocr-hint" class="hint"></p>
         <form id="review-form">
           <fieldset>
