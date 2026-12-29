@@ -67,6 +67,10 @@ def compare_candidates(old_dir: Path, new_dir: Path) -> dict:
                 kinds.append("illustrations_changed")
             if old_answers[key]["candidate_option"] != new_answers[key]["candidate_option"]:
                 kinds.append("ocr_answer_changed")
+            before_cell = tuple(old_answers[key].get(field) for field in ("source_page", "source_row", "source_column"))
+            after_cell = tuple(new_answers[key].get(field) for field in ("source_page", "source_row", "source_column"))
+            if before_cell != after_cell:
+                kinds.append("answer_cell_changed")
         if kinds:
             counts.update(kinds)
             changes.append({
@@ -78,6 +82,8 @@ def compare_candidates(old_dir: Path, new_dir: Path) -> dict:
                 "new_options": after["options"] if after else None,
                 "old_ocr_answer": old_answers[key]["candidate_option"] if before else None,
                 "new_ocr_answer": new_answers[key]["candidate_option"] if after else None,
+                "old_answer_cell": {field: old_answers[key].get(field) for field in ("source_page", "source_row", "source_column")} if before else None,
+                "new_answer_cell": {field: new_answers[key].get(field) for field in ("source_page", "source_row", "source_column")} if after else None,
             })
     return {
         "schema_version": 1,
@@ -87,6 +93,7 @@ def compare_candidates(old_dir: Path, new_dir: Path) -> dict:
         "question_pdf_changed": old_source["questions_pdf"] != new_source["questions_pdf"],
         "answer_pdf_changed": old_source["answers_pdf"] != new_source["answers_pdf"],
         "requires_full_answer_review": old_source["answers_pdf"] != new_source["answers_pdf"],
+        "requires_answer_review_ids": [change["id"] for change in changes if "removed" not in change["kinds"]],
         "old_question_count": len(old_questions),
         "new_question_count": len(new_questions),
         "changed_question_count": len(changes),

@@ -34,7 +34,7 @@ Once the official server allows command-line downloads, one command can fetch bo
 .\.venv\Scripts\python.exe -m pdr_import.cli refresh
 ```
 
-It stores each source version under `sources/official/` and the corresponding **unverified** candidate under `build/updates/<version>/`. Repeating it with unchanged PDFs reuses the complete candidate. A failed import leaves no partial version in `build/updates/`. The command does not publish answers or switch the website's dataset. On this machine the initial fetch currently fails with HTTP 403, so an unattended schedule here cannot yet run successfully.
+It stores each source version under `sources/official/` and the corresponding **unverified** candidate under `build/updates/<source-version>-import<revision>/`. Repeating it with unchanged PDFs and the same importer revision reuses the complete candidate; an importer update creates a new review candidate without overwriting the previous one. A failed import leaves no partial version in `build/updates/`. The command does not publish answers or switch the website's dataset. On this machine the initial fetch currently fails with HTTP 403, so an unattended schedule here cannot yet run successfully.
 
 For PDFs downloaded separately from the official page, run the same pipeline with explicit local inputs:
 
@@ -45,13 +45,13 @@ For PDFs downloaded separately from the official page, run the same pipeline wit
 ```
 
 This creates a separate `-local` snapshot and marks its freshness as unverified. It never updates `sources/official/current.json` or claims to have fetched the PDFs itself.
-The review page for this local version is under `build/updates/<version>-local/review/`; serve that directory with `python -m http.server 8765 --bind 127.0.0.1 --directory <review-directory>` and open `http://127.0.0.1:8765`.
+The review page for this local version is under `build/updates/<source-version>-local-import<revision>/review/`; serve that directory with `python -m http.server 8765 --bind 127.0.0.1 --directory <review-directory>` and open `http://127.0.0.1:8765`.
 
 The complete local run on the stored order №225 PDFs produced 2332 question records, 1166 illustrations, and 2332 scan crops. With digit-region alignment, OCR suggested 2060 in-range answers; every suggestion still needs confirmation against the scan, and 272 answers remain unreadable to this OCR pass.
 
 ## Compare source versions
 
-The next successfully prepared version gets `changes.json` beside its `manifest.json`. It compares question text, choices, illustration bytes, and OCR answer suggestions with the previous prepared version recorded in `build/updates/latest-prepared.json`. That pointer tracks only **prepared candidates**, never the website's approved dataset. A changed answer PDF sets `requires_full_answer_review` even if all recognized digits appear unchanged.
+The next successfully prepared version gets `changes.json` beside its `manifest.json`. It compares question text, choices, illustration bytes, answer-table coordinates, and OCR answer suggestions with the previous prepared version recorded in `build/updates/latest-prepared.json`. Changed cells appear under `answer_cell_changed` and in `requires_answer_review_ids`. That pointer tracks only **prepared candidates**, never the website's approved dataset. A changed answer PDF sets `requires_full_answer_review` even if all recognized digits appear unchanged.
 
 You can also compare two candidate directories directly:
 

@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
@@ -26,6 +25,9 @@ from .questions import Question, extract_questions
 from .review import build_review_workspace
 from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
+
+
+CANDIDATE_REVISION = 2
 
 
 def _sha256(path: Path) -> str:
@@ -193,8 +195,13 @@ def prepare_current_update(
         if local_questions is not None and local_answers is not None
         else fetch_current_sources(sources_dir, page_url)
     )
-    version = manifest["version"]
-    snapshot = sources_dir / version
+    source_version = manifest["version"]
+    version = f"{source_version}-import{CANDIDATE_REVISION}"
+    prepared_manifest = {
+        **manifest, "version": version, "source_version": source_version,
+        "pipeline_revision": CANDIDATE_REVISION,
+    }
+    snapshot = sources_dir / source_version
     target = output_root / version
     pointer_path = output_root / "latest-prepared.json"
     previous_version = None
@@ -206,8 +213,8 @@ def prepare_current_update(
         if all((target / path).is_file() for path in (
             "manifest.json", "candidate/questions-candidate.json",
             "candidate/answers-mapped-candidate.json", "review/review-data.json",
-        )) and json.loads((target / "manifest.json").read_text(encoding="utf-8")) == manifest:
-            if previous_version is None:
+        )) and json.loads((target / "manifest.json").read_text(encoding="utf-8")) == prepared_manifest:
+            if previous_version != version:
                 _write_json_atomic(pointer_path, {"version": version})
             return "unchanged", target
         raise FileExistsError(f"Incomplete update destination already exists: {target}")
@@ -240,7 +247,7 @@ def prepare_current_update(
             answers_pdf,
             staging / "review",
         )
-        shutil.copy2(snapshot / "manifest.json", staging / "manifest.json")
+        _write_json(staging / "manifest.json", prepared_manifest)
         staging.rename(target)
     _write_json_atomic(pointer_path, {"version": version})
     return "prepared", target
