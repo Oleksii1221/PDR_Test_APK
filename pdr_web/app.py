@@ -19,6 +19,7 @@ from .accounts import (
     LoginBlocked, SESSION_SECONDS, connect as _connect, initialize_accounts,
     login, logout, session_user,
 )
+from .datasets import DatasetRegistry
 
 
 QUESTION_COUNT = 20
@@ -35,33 +36,6 @@ class AnswerInput(BaseModel):
 class LoginInput(BaseModel):
     username: str = Field(min_length=3, max_length=100)
     password: str = Field(min_length=1, max_length=200)
-
-
-def _load_dataset(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
-    package = json.loads(path.read_text(encoding="utf-8"))
-    if package.get("schema_version") != 1 or package.get("status") != "reviewed_package":
-        raise ValueError("Only reviewed packages can power exams")
-    records = package.get("questions")
-    if not isinstance(records, list) or package.get("question_count") != len(records):
-        raise ValueError("Invalid package question count")
-    by_id: dict[str, dict[str, Any]] = {}
-    for record in records:
-        key = record["id"]
-        choices = record["options"]
-        if (
-            key in by_id
-            or key != f"{record['section']}:{record['number']}"
-            or not record["text"].strip()
-            or [item["number"] for item in choices] != list(range(1, len(choices) + 1))
-            or record["correct_option"] not in {item["number"] for item in choices}
-            or not record["explanation"].strip()
-            or not record["pdr_references"].strip()
-        ):
-            raise ValueError(f"Invalid reviewed question {key}")
-        by_id[key] = record
-    if len(by_id) < QUESTION_COUNT:
-        raise ValueError(f"At least {QUESTION_COUNT} reviewed questions are needed")
-    return by_id, package["dataset_version"]
 
 
 def _initialize_database(path: Path) -> None:
@@ -85,7 +59,7 @@ def _initialize_database(path: Path) -> None:
             connection.execute("ALTER TABLE attempts ADD COLUMN account_id INTEGER REFERENCES users(id)")
 
 
-def _public_question(record: dict[str, Any]) -> dict[str, Any]:
+def _public_question(record: dict[str, Any], version: str) -> dict[str, Any]:
     return {
         "id": record["id"],
         "section": record["section"],
@@ -93,7 +67,7 @@ def _public_question(record: dict[str, Any]) -> dict[str, Any]:
         "text": record["text"],
         "options": record["options"],
         "image_urls": [
-            "/api/images/" + Path(path).name for path in record.get("image_paths", [])
+            f"/api/images/{version}/" + Path(path).name for path in record.get("image_paths", [])
         ],
     }
 
@@ -112,7 +86,7 @@ def _result(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str,
         "answered_count": len(answers),
         "mistakes": mistakes,
         "passed": row["finished_at"] is not None and row["finish_reason"] == "complete" and mistakes <= MAX_MISTAKES,
-        "questions": [_public_question(questions[key]) for key in question_ids],
+        "questions": [_public_question(questions[key], row["dataset_version"]) for key in question_ids],
         "answers": answers,
     }
     if row["finished_at"] is not None:
@@ -130,7 +104,7 @@ def _result(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str,
 def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = True) -> FastAPI:
     dataset_path = Path(dataset_path).resolve()
     database_path = Path(database_path).resolve()
-    questions, version = _load_dataset(dataset_path)
+    registry = DatasetRegistry(dataset_path)
     _initialize_database(database_path)
     app = FastAPI(title="Практика ПДР", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -149,6 +123,7 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
 
     @app.get("/api/info")
     def info() -> dict[str, Any]:
+        version, questions = registry.current()
         return {
             "dataset_version": version,
             "question_pool": len(questions),
@@ -186,17 +161,22 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
         response.delete_cookie("pdr_session", path="/", secure=cookie_secure, httponly=True, samesite="lax")
         return {"authenticated": False, "active": False}
 
-    @app.get("/api/images/{filename}")
-    def image(filename: str, user: dict = Depends(require_access)) -> FileResponse:
+    @app.get("/api/images/{version}/{filename}")
+    def image(version: str, filename: str, user: dict = Depends(require_access)) -> FileResponse:
         if filename != Path(filename).name or not filename.endswith(".webp"):
             raise HTTPException(404)
-        path = dataset_path.parent / "illustrations" / filename
+        try:
+            _, folder = registry.get(version)
+        except KeyError as error:
+            raise HTTPException(404) from error
+        path = folder / "illustrations" / filename
         if not path.is_file():
             raise HTTPException(404)
         return FileResponse(path, media_type="image/webp")
 
     @app.post("/api/exams")
     def start_exam(user: dict = Depends(require_access)) -> dict[str, Any]:
+        version, questions = registry.current()
         selected = secrets.SystemRandom().sample(list(questions), QUESTION_COUNT)
         now = int(time.time())
         attempt_id = secrets.token_urlsafe(32)
@@ -216,9 +196,14 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
         ).fetchone()
         if row is None:
             raise HTTPException(404, "Exam not found")
-        if row["dataset_version"] != version:
-            raise HTTPException(409, "This exam uses an older dataset")
         return row
+
+    def questions_for(row: sqlite3.Row) -> dict[str, dict[str, Any]]:
+        try:
+            questions, _ = registry.get(row["dataset_version"])
+            return questions
+        except KeyError as error:
+            raise HTTPException(409, "Exam dataset is unavailable") from error
 
     def finish_if_expired(connection: sqlite3.Connection, row: sqlite3.Row, account_id: int) -> sqlite3.Row:
         if row["finished_at"] is None and int(time.time()) >= row["expires_at"]:
@@ -234,13 +219,14 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
-            return _result(row, questions)
+            return _result(row, questions_for(row))
 
     @app.post("/api/exams/{attempt_id}/answers")
     def answer_exam(attempt_id: str, item: AnswerInput, user: dict = Depends(require_access)) -> dict[str, Any]:
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
+            questions = questions_for(row)
             if row["finished_at"] is not None:
                 # Preserve the timeout transition before returning a conflict.
                 connection.commit()
@@ -277,6 +263,7 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
         with _connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
+            questions = questions_for(row)
             if row["finished_at"] is None:
                 connection.execute(
                     "UPDATE attempts SET finished_at = ?, finish_reason = 'stopped' WHERE id = ?",
@@ -291,7 +278,7 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
 def from_environment() -> FastAPI:
     dataset = os.environ.get("PDR_DATASET_PATH")
     if not dataset:
-        raise RuntimeError("Set PDR_DATASET_PATH to a reviewed package dataset.json")
+        raise RuntimeError("Set PDR_DATASET_PATH to a reviewed dataset.json or catalog.json")
     database = os.environ.get("PDR_DATABASE_PATH", "data/exams.sqlite3")
     secure = os.environ.get("PDR_COOKIE_SECURE", "1") != "0"
     return create_app(Path(dataset), Path(database), cookie_secure=secure)

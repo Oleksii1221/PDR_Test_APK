@@ -15,6 +15,15 @@ $env:PDR_COOKIE_SECURE = "0" # only for local HTTP preview
 .\.venv\Scripts\python.exe -m uvicorn pdr_web.app:app --host 127.0.0.1 --port 8000
 ```
 
+For later dataset changes without restarting the Python server, use a version catalog as `PDR_DATASET_PATH`. Activate a complete reviewed package from a terminal; the command copies it into an immutable version directory and changes the catalog last:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_web.datasets --catalog data\catalog.json activate C:\path\to\reviewed-package\dataset.json
+$env:PDR_DATASET_PATH = "data\catalog.json"
+```
+
+Set `PDR_DATASET_PATH` to the catalog **before starting the server**. Subsequent `activate` commands change the version used for new exams without a restart. Earlier exams keep their original question and image version, including after a server restart. `python -m pdr_web.datasets --catalog data\catalog.json list` shows installed versions; `select <version>` switches back to one of them. The command requires a structurally valid `reviewed_package` and checks its content hash when present, but it cannot prove that a person actually checked the official scan or the explanation. Keep the package private until that review and publication rights are resolved.
+
 Create a login and grant access from a terminal using the same database path. The generated password is printed once; pass it to the user privately and do not store it in Git:
 
 ```powershell

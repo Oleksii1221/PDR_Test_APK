@@ -62,7 +62,7 @@ class ExamTests(unittest.TestCase):
         self.assertEqual(exam["expires_at"] - exam["started_at"], 1200)
         self.assertNotIn("correct_option", json.dumps(exam["questions"]))
         self.assertNotIn("solutions", exam)
-        self.assertEqual(self.client.get("/api/images/dataset.json").status_code, 404)
+        self.assertEqual(self.client.get("/api/images/synthetic-test-only/dataset.json").status_code, 404)
 
     def test_completes_and_shows_review(self):
         exam = self._start()
@@ -118,7 +118,7 @@ class ExamTests(unittest.TestCase):
     def test_requires_active_access_and_protects_images(self):
         visitor = TestClient(self.app)
         self.assertEqual(visitor.post("/api/exams").status_code, 401)
-        self.assertEqual(visitor.get("/api/images/example.webp").status_code, 401)
+        self.assertEqual(visitor.get("/api/images/synthetic-test-only/example.webp").status_code, 401)
         self.assertFalse(visitor.get("/api/account").json()["authenticated"])
         set_access(self.database, "student", 0)
         self.assertEqual(self.client.post("/api/exams").status_code, 403)
