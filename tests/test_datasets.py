@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,13 +13,18 @@ from pdr_web.datasets import activate_package, select_version
 
 def write_package(path: Path, version: str, correct_option: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    records = [{
-        "id": f"1:{number}", "section": "1", "number": number,
-        "text": f"Synthetic {version} question {number}",
-        "options": [{"number": 1, "text": "One"}, {"number": 2, "text": "Two"}],
-        "image_paths": [], "correct_option": correct_option,
-        "explanation": f"Synthetic explanation {version}", "pdr_references": "test",
-    } for number in range(1, 21)]
+    numbers: Counter[str] = Counter()
+    records = []
+    for index, section in enumerate(["1"] * 10 + ["35"] * 4 + ["45"] * 4 + ["37"] * 2, start=1):
+        numbers[section] += 1
+        number = numbers[section]
+        records.append({
+            "id": f"{section}:{number}", "section": section, "number": number,
+            "text": f"Synthetic {version} question {index}",
+            "options": [{"number": 1, "text": "One"}, {"number": 2, "text": "Two"}],
+            "image_paths": [], "correct_option": correct_option,
+            "explanation": f"Synthetic explanation {version}", "pdr_references": "test",
+        })
     path.write_text(json.dumps({
         "schema_version": 1, "status": "reviewed_package", "dataset_version": version,
         "question_count": len(records), "questions": records,
@@ -50,17 +56,21 @@ class DatasetActivationTests(unittest.TestCase):
             old = client.post("/api/exams").json()
             self.assertEqual(old["dataset_version"], "synthetic-a")
             old_image = next(url for row in old["questions"] for url in row["image_urls"])
+            old_option = next(option["number"] for option in old["questions"][0]["options"]
+                              if option["text"] == "One")
 
             self.assertEqual(activate_package(catalog, second), "synthetic-b")
             self.assertEqual(client.get("/api/info").json()["dataset_version"], "synthetic-b")
             self.assertEqual(client.get(old_image).status_code, 200)
             new = client.post("/api/exams").json()
             self.assertEqual(new["dataset_version"], "synthetic-b")
+            new_option = next(option["number"] for option in new["questions"][0]["options"]
+                              if option["text"] == "Two")
             old_answer = client.post(f"/api/exams/{old['attempt_id']}/answers", json={
-                "question_id": old["questions"][0]["id"], "option": 1,
+                "question_id": old["questions"][0]["id"], "option": old_option,
             }).json()
             new_answer = client.post(f"/api/exams/{new['attempt_id']}/answers", json={
-                "question_id": new["questions"][0]["id"], "option": 2,
+                "question_id": new["questions"][0]["id"], "option": new_option,
             }).json()
             self.assertTrue(old_answer["answers"][old["questions"][0]["id"]]["correct"])
             self.assertTrue(new_answer["answers"][new["questions"][0]["id"]]["correct"])
@@ -83,6 +93,20 @@ class DatasetActivationTests(unittest.TestCase):
             data["status"] = "unverified"
             package.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Only reviewed packages"):
+                activate_package(catalog, package)
+            self.assertFalse(catalog.exists())
+
+    def test_unfamiliar_section_cannot_be_activated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / "incoming/dataset.json"
+            catalog = root / "served/catalog.json"
+            write_package(package, "synthetic-a", 1)
+            data = json.loads(package.read_text(encoding="utf-8"))
+            data["questions"][0]["section"] = "64"
+            data["questions"][0]["id"] = "64:1"
+            package.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Unknown HSC section"):
                 activate_package(catalog, package)
             self.assertFalse(catalog.exists())
 

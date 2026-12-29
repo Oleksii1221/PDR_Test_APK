@@ -20,6 +20,7 @@ from .accounts import (
     login, logout, session_user,
 )
 from .datasets import DatasetRegistry
+from .exam_blueprint import TOPIC_COUNTS, available_categories, select_exam_questions
 
 
 QUESTION_COUNT = 20
@@ -38,6 +39,10 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class ExamStartInput(BaseModel):
+    category: str = Field(default="B", min_length=1, max_length=3)
+
+
 def _initialize_database(path: Path) -> None:
     initialize_accounts(path)
     with _connect(path) as connection:
@@ -51,21 +56,44 @@ def _initialize_database(path: Path) -> None:
                 answers TEXT NOT NULL,
                 finished_at INTEGER,
                 finish_reason TEXT,
-                account_id INTEGER REFERENCES users(id)
+                account_id INTEGER REFERENCES users(id),
+                category TEXT NOT NULL DEFAULT 'B',
+                option_orders TEXT NOT NULL DEFAULT '{}'
             )"""
         )
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(attempts)")}
         if "account_id" not in columns:
             connection.execute("ALTER TABLE attempts ADD COLUMN account_id INTEGER REFERENCES users(id)")
+        if "category" not in columns:
+            connection.execute("ALTER TABLE attempts ADD COLUMN category TEXT NOT NULL DEFAULT 'B'")
+        if "option_orders" not in columns:
+            connection.execute("ALTER TABLE attempts ADD COLUMN option_orders TEXT NOT NULL DEFAULT '{}'")
 
 
-def _public_question(record: dict[str, Any], version: str) -> dict[str, Any]:
+def _option_orders(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str, list[int]]:
+    stored = json.loads(row["option_orders"])
+    if not isinstance(stored, dict):
+        raise HTTPException(409, "Stored answer order is invalid")
+    result = {}
+    for key in json.loads(row["question_ids"]):
+        original = [option["number"] for option in questions[key]["options"]]
+        order = stored.get(key, original)  # Attempts created before this feature keep their original order.
+        if (not isinstance(order, list) or any(type(number) is not int for number in order)
+                or sorted(order) != original):
+            raise HTTPException(409, "Stored answer order is invalid")
+        result[key] = order
+    return result
+
+
+def _public_question(record: dict[str, Any], version: str, order: list[int]) -> dict[str, Any]:
+    by_number = {option["number"]: option for option in record["options"]}
     return {
         "id": record["id"],
         "section": record["section"],
         "number": record["number"],
         "text": record["text"],
-        "options": record["options"],
+        "options": [{"number": index, "text": by_number[number]["text"]}
+                    for index, number in enumerate(order, start=1)],
         "image_urls": [
             f"/api/images/{version}/" + Path(path).name for path in record.get("image_paths", [])
         ],
@@ -75,10 +103,12 @@ def _public_question(record: dict[str, Any], version: str) -> dict[str, Any]:
 def _result(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str, Any]:
     question_ids = json.loads(row["question_ids"])
     answers = json.loads(row["answers"])
+    orders = _option_orders(row, questions)
     mistakes = sum(not item["correct"] for item in answers.values())
     result = {
         "attempt_id": row["id"],
         "dataset_version": row["dataset_version"],
+        "category": row["category"],
         "started_at": row["started_at"],
         "expires_at": row["expires_at"],
         "finished_at": row["finished_at"],
@@ -86,13 +116,14 @@ def _result(row: sqlite3.Row, questions: dict[str, dict[str, Any]]) -> dict[str,
         "answered_count": len(answers),
         "mistakes": mistakes,
         "passed": row["finished_at"] is not None and row["finish_reason"] == "complete" and mistakes <= MAX_MISTAKES,
-        "questions": [_public_question(questions[key], row["dataset_version"]) for key in question_ids],
+        "questions": [_public_question(questions[key], row["dataset_version"], orders[key])
+                      for key in question_ids],
         "answers": answers,
     }
     if row["finished_at"] is not None:
         result["solutions"] = {
             key: {
-                "correct_option": questions[key]["correct_option"],
+                "correct_option": orders[key].index(questions[key]["correct_option"]) + 1,
                 "explanation": questions[key]["explanation"],
                 "pdr_references": questions[key]["pdr_references"],
             }
@@ -130,6 +161,8 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
             "exam_questions": QUESTION_COUNT,
             "exam_seconds": EXAM_SECONDS,
             "max_mistakes": MAX_MISTAKES,
+            "topic_counts": TOPIC_COUNTS,
+            "categories": available_categories(questions),
         }
 
     @app.get("/api/account")
@@ -175,17 +208,28 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
         return FileResponse(path, media_type="image/webp")
 
     @app.post("/api/exams")
-    def start_exam(user: dict = Depends(require_access)) -> dict[str, Any]:
+    def start_exam(item: ExamStartInput | None = None, user: dict = Depends(require_access)) -> dict[str, Any]:
         version, questions = registry.current()
-        selected = secrets.SystemRandom().sample(list(questions), QUESTION_COUNT)
+        category = item.category.upper() if item else "B"
+        try:
+            selected = select_exam_questions(questions, category)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
         now = int(time.time())
+        random = secrets.SystemRandom()
+        option_orders = {
+            key: random.sample([option["number"] for option in questions[key]["options"]],
+                               len(questions[key]["options"]))
+            for key in selected
+        }
         attempt_id = secrets.token_urlsafe(32)
         with _connect(database_path) as connection:
             connection.execute(
                 """INSERT INTO attempts (id, dataset_version, started_at, expires_at,
-                    question_ids, answers, finished_at, finish_reason, account_id)
-                    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)""",
-                (attempt_id, version, now, now + EXAM_SECONDS, json.dumps(selected), "{}", user["id"]),
+                    question_ids, answers, finished_at, finish_reason, account_id, category, option_orders)
+                    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)""",
+                (attempt_id, version, now, now + EXAM_SECONDS, json.dumps(selected), "{}", user["id"],
+                 category, json.dumps(option_orders)),
             )
             row = connection.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
         return _result(row, questions)
@@ -227,6 +271,7 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
             connection.execute("BEGIN IMMEDIATE")
             row = finish_if_expired(connection, find_attempt(connection, attempt_id, user["id"]), user["id"])
             questions = questions_for(row)
+            orders = _option_orders(row, questions)
             if row["finished_at"] is not None:
                 # Preserve the timeout transition before returning a conflict.
                 connection.commit()
@@ -238,13 +283,14 @@ def create_app(dataset_path: Path, database_path: Path, cookie_secure: bool = Tr
             if item.question_id in answers:
                 raise HTTPException(409, "Question already answered")
             question = questions[item.question_id]
-            if item.option not in {choice["number"] for choice in question["options"]}:
+            if not 1 <= item.option <= len(orders[item.question_id]):
                 raise HTTPException(400, "Invalid option")
-            correct = item.option == question["correct_option"]
+            correct_option = orders[item.question_id].index(question["correct_option"]) + 1
+            correct = item.option == correct_option
             answers[item.question_id] = {
                 "selected_option": item.option,
                 "correct": correct,
-                "correct_option": question["correct_option"],
+                "correct_option": correct_option,
                 "explanation": question["explanation"],
                 "pdr_references": question["pdr_references"],
             }

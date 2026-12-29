@@ -2,6 +2,8 @@
 
 Python/FastAPI website for 20-question, 20-minute practice exams. The server accepts only a `reviewed_package` produced by the importer on `dev`; it never sends correct answers for unanswered questions. Exams end after all 20 answers, 20 minutes, or a third mistake. Finished exams include explanations and PDR references for review.
 
+The student chooses a licence category before starting. Each ticket draws 10 road-rule questions, 4 driving-safety questions, 4 vehicle-construction questions for that category, and 2 first-aid questions, following the [HSC's published topic counts](https://kyiv.hsc.gov.ua/2025/09/12/vneseno-zmini-do-testovih-pitan-dlya-skladannya-teoretichnogo-ispitu/). The current HSC PDF labels common sections 1–39 and category sections 40–63. The selector maps these numbered sections to topic pools; an unfamiliar section or a category without enough reviewed questions cannot produce a ticket. Selection within each pool is random. Answer choices are shuffled when the ticket is created, as [HSC describes](https://hsc.gov.ua/2023/01/27/trotuar-uzbichchya-shlyahoprovid-teper-v-testovih-pitannyah-teoretichnogo-ispitu/), and keep their displayed order and numbering after a reload or dataset update. The exact state-exam selection algorithm beyond the published counts is not documented here.
+
 ## Run locally
 
 Install Python 3.11+ and dependencies, then point the server at a complete reviewed dataset:

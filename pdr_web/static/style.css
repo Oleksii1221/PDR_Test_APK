@@ -30,6 +30,8 @@ h1, h2, p { margin-top: 0; }
 .exam-facts div { display: flex; flex-direction: column; gap: 4px; }
 .exam-facts strong { font-size: 2rem; letter-spacing: -.05em; }
 .exam-facts span { color: #64776b; }
+.category-select { display: grid; gap: 8px; width: min(260px, 100%); margin: 0 0 24px; font-weight: 700; }
+.category-select select { border: 1px solid #b8cdbb; border-radius: 9px; padding: 12px; background: white; color: #17362d; font: inherit; }
 .primary-button, .secondary-button { border: 0; border-radius: 12px; padding: 15px 27px; font-weight: 750; min-height: 52px; }
 .primary-button { color: #fff; background: #267452; box-shadow: 0 8px 20px #26745222; }
 .primary-button:hover { background: #195f41; }

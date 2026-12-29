@@ -57,7 +57,19 @@ async function loadAccount() {
   const info = await request("/api/info");
   const demo = info.dataset_version.startsWith("synthetic-");
   $("source-label").textContent = demo ? "Демонстраційний режим · тестові дані" : "Питання з офіційної бази ГСЦ МВС";
-  $("welcome-status").textContent = demo ? "Це демо інтерфейсу з вигаданими питаннями." : `У базі ${info.question_pool} перевірених питань.`;
+  const categorySelect = $("category-select");
+  categorySelect.replaceChildren();
+  for (const category of info.categories) {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    categorySelect.append(option);
+  }
+  if (info.categories.includes("B")) categorySelect.value = "B";
+  $("start-button").disabled = info.categories.length === 0;
+  $("welcome-status").textContent = info.categories.length === 0
+    ? "Для білета ще бракує перевірених питань у потрібних темах."
+    : demo ? "Це демо інтерфейсу з вигаданими питаннями." : `У базі ${info.question_pool} перевірених питань.`;
   const saved = sessionStorage.getItem("pdr-attempt-id");
   if (saved) {
     try {
@@ -131,6 +143,7 @@ function renderQuestion() {
   const question = attempt.questions[currentIndex];
   const answer = attempt.answers[question.id];
   $("question-position").textContent = `${currentIndex + 1} з 20`;
+  $("exam-category").textContent = `категорія ${attempt.category}`;
   $("question-topic").textContent = `Тема ${question.section} · питання ${question.number}`;
   $("question-text").textContent = question.text;
   const imageBox = $("question-images");
@@ -172,7 +185,7 @@ function renderResult() {
   const reason = attempt.finish_reason;
   $("result-title").textContent = passed ? "Іспит складено" : "Іспит завершено";
   const reasonText = reason === "timeout" ? "Час вийшов." : reason === "mistakes" ? "Допущено три помилки." : reason === "stopped" ? "Ви завершили іспит достроково." : "Усі питання пройдено.";
-  $("result-summary").textContent = `${reasonText} Відповідей: ${attempt.answered_count} із 20. Помилок: ${attempt.mistakes}.`;
+  $("result-summary").textContent = `Категорія ${attempt.category}. ${reasonText} Відповідей: ${attempt.answered_count} із 20. Помилок: ${attempt.mistakes}.`;
   const list = $("review-list");
   list.replaceChildren();
   attempt.questions.forEach((question, index) => {
@@ -223,7 +236,9 @@ async function startExam() {
   $("start-button").disabled = true;
   $("welcome-status").textContent = "Готуємо білет…";
   try {
-    attempt = await request("/api/exams", { method: "POST" });
+    attempt = await request("/api/exams", { method: "POST", body: JSON.stringify({
+      category: $("category-select").value,
+    }) });
     sessionStorage.setItem("pdr-attempt-id", attempt.attempt_id);
     currentIndex = 0;
     clearInterval(timerHandle);

@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from pdr_web.accounts import create_user, reset_password, set_access
 from pdr_web.app import create_app
+from pdr_web.exam_blueprint import section_topic
 
 
 class ExamTests(unittest.TestCase):
@@ -18,12 +20,17 @@ class ExamTests(unittest.TestCase):
         root = Path(self.temp.name)
         self.dataset = root / "dataset.json"
         self.database = root / "attempts.sqlite3"
-        records = [
-            {
-                "id": f"1:{number}",
-                "section": "1",
+        sections = ["1"] * 10 + ["35"] * 4 + ["45"] * 4 + ["37"] * 2 + ["41"] * 4
+        numbers: Counter[str] = Counter()
+        records = []
+        for index, section in enumerate(sections, start=1):
+            numbers[section] += 1
+            number = numbers[section]
+            records.append({
+                "id": f"{section}:{number}",
+                "section": section,
                 "number": number,
-                "text": f"Synthetic test question {number}?",
+                "text": f"Synthetic test question {index}?",
                 "options": [
                     {"number": 1, "text": "Right"},
                     {"number": 2, "text": "Wrong"},
@@ -32,9 +39,7 @@ class ExamTests(unittest.TestCase):
                 "correct_option": 1,
                 "explanation": "Synthetic test explanation",
                 "pdr_references": "1.1",
-            }
-            for number in range(1, 21)
-        ]
+            })
         self.dataset.write_text(
             json.dumps({
                 "schema_version": 1,
@@ -59,18 +64,32 @@ class ExamTests(unittest.TestCase):
     def test_starts_twenty_questions_without_leaking_answers(self):
         exam = self._start()
         self.assertEqual(len(exam["questions"]), 20)
+        self.assertEqual(exam["category"], "B")
+        self.assertEqual(Counter(section_topic(question["section"])[0] for question in exam["questions"]),
+                         {"rules": 10, "safety": 4, "vehicle": 4, "first_aid": 2})
+        self.assertNotIn("41", {question["section"] for question in exam["questions"]})
         self.assertEqual(exam["expires_at"] - exam["started_at"], 1200)
         self.assertNotIn("correct_option", json.dumps(exam["questions"]))
         self.assertNotIn("solutions", exam)
         self.assertEqual(self.client.get("/api/images/synthetic-test-only/dataset.json").status_code, 404)
 
+    def test_category_selection_uses_matching_vehicle_questions(self):
+        self.assertEqual(self.client.get("/api/info").json()["categories"], ["A1", "A", "B1", "B"])
+        exam = self.client.post("/api/exams", json={"category": "A"}).json()
+        self.assertEqual(exam["category"], "A")
+        vehicle = [question for question in exam["questions"] if section_topic(question["section"])[0] == "vehicle"]
+        self.assertEqual(len(vehicle), 4)
+        self.assertEqual({question["section"] for question in vehicle}, {"41"})
+        self.assertEqual(self.client.post("/api/exams", json={"category": "CE"}).status_code, 400)
+
     def test_completes_and_shows_review(self):
         exam = self._start()
         exam_id = exam["attempt_id"]
         for question in exam["questions"]:
+            right = next(option["number"] for option in question["options"] if option["text"] == "Right")
             response = self.client.post(
                 f"/api/exams/{exam_id}/answers",
-                json={"question_id": question["id"], "option": 1},
+                json={"question_id": question["id"], "option": right},
             )
             self.assertEqual(response.status_code, 200)
             exam = response.json()
@@ -85,14 +104,38 @@ class ExamTests(unittest.TestCase):
         exam = self._start()
         exam_id = exam["attempt_id"]
         for question in exam["questions"][:3]:
+            wrong = next(option["number"] for option in question["options"] if option["text"] == "Wrong")
             exam = self.client.post(
                 f"/api/exams/{exam_id}/answers",
-                json={"question_id": question["id"], "option": 2},
+                json={"question_id": question["id"], "option": wrong},
             ).json()
         self.assertEqual(exam["mistakes"], 3)
         self.assertEqual(exam["finish_reason"], "mistakes")
         self.assertFalse(exam["passed"])
         self.assertEqual(len(exam["solutions"]), 20)
+
+    def test_displayed_option_numbers_stay_stable_and_grade_correctly(self):
+        exam = self._start()
+        key = exam["questions"][0]["id"]
+        with closing(sqlite3.connect(self.database)) as connection:
+            row = connection.execute("SELECT option_orders FROM attempts WHERE id = ?", (exam["attempt_id"],)).fetchone()
+            orders = json.loads(row[0])
+            orders[key] = [2, 1]
+            with connection:
+                connection.execute("UPDATE attempts SET option_orders = ? WHERE id = ?",
+                                   (json.dumps(orders), exam["attempt_id"]))
+        refreshed = self.client.get(f"/api/exams/{exam['attempt_id']}").json()
+        public = next(question for question in refreshed["questions"] if question["id"] == key)
+        self.assertEqual([(option["number"], option["text"]) for option in public["options"]],
+                         [(1, "Wrong"), (2, "Right")])
+        result = self.client.post(f"/api/exams/{exam['attempt_id']}/answers",
+                                  json={"question_id": key, "option": 2}).json()
+        self.assertTrue(result["answers"][key]["correct"])
+        self.assertEqual(result["answers"][key]["correct_option"], 2)
+        again = self.client.get(f"/api/exams/{exam['attempt_id']}").json()
+        self.assertEqual(again["questions"], result["questions"])
+        finished = self.client.post(f"/api/exams/{exam['attempt_id']}/finish").json()
+        self.assertEqual(finished["solutions"][key]["correct_option"], 2)
 
     def test_timeout_is_enforced_on_server(self):
         exam = self._start()
@@ -172,6 +215,8 @@ class ExamTests(unittest.TestCase):
         with closing(sqlite3.connect(old_database)) as connection:
             names = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
         self.assertIn("account_id", names)
+        self.assertIn("category", names)
+        self.assertIn("option_orders", names)
 
 
 if __name__ == "__main__":

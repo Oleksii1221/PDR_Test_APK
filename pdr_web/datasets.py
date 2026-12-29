@@ -12,6 +12,8 @@ import shutil
 import tempfile
 from typing import Any
 
+from .exam_blueprint import section_topic
+
 
 VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 
@@ -36,6 +38,7 @@ def load_dataset(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
     for record in records:
         key = record["id"]
         choices = record["options"]
+        section_topic(record["section"])
         if (
             key in by_id
             or key != f"{record['section']}:{record['number']}"

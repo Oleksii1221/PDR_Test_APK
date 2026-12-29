@@ -1,18 +1,24 @@
 """Create a clearly synthetic local dataset for UI testing only."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 
 def main() -> None:
     destination = Path("data/demo/dataset.json")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    questions = [
-        {
-            "id": f"demo:{number}",
-            "section": "demo",
+    sections = ["1"] * 10 + ["35"] * 4 + ["45"] * 4 + ["37"] * 2
+    numbers: Counter[str] = Counter()
+    questions = []
+    for index, section in enumerate(sections, start=1):
+        numbers[section] += 1
+        number = numbers[section]
+        questions.append({
+            "id": f"{section}:{number}",
+            "section": section,
             "number": number,
-            "text": f"Тестове питання {number}: оберіть правильний варіант для перевірки інтерфейсу.",
+            "text": f"Тестове питання {index}: оберіть правильний варіант для перевірки інтерфейсу.",
             "options": [
                 {"number": 1, "text": "Тестовий правильний варіант"},
                 {"number": 2, "text": "Тестовий неправильний варіант"},
@@ -21,9 +27,7 @@ def main() -> None:
             "correct_option": 1,
             "explanation": "Це демонстраційне пояснення. Воно не описує правила дорожнього руху.",
             "pdr_references": "демо",
-        }
-        for number in range(1, 21)
-    ]
+        })
     destination.write_text(
         json.dumps(
             {

@@ -38,6 +38,9 @@
         <div><strong>20:00</strong><span>хвилин</span></div>
         <div><strong>2</strong><span>допустимі помилки</span></div>
       </div>
+      <label class="category-select">Категорія посвідчення
+        <select id="category-select" aria-label="Категорія посвідчення"></select>
+      </label>
       <button id="start-button" class="primary-button" type="button">Почати іспит</button>
       <p id="welcome-status" class="subtle" role="status"></p>
     </section>
@@ -45,7 +48,7 @@
     <section id="exam" class="exam hidden" aria-label="Пробний іспит">
       <div class="exam-head">
         <div>
-          <div class="eyebrow">ПРОБНИЙ ІСПИТ</div>
+          <div class="eyebrow">ПРОБНИЙ ІСПИТ · <span id="exam-category"></span></div>
           <h1>Білет <span id="question-position">1 з 20</span></h1>
         </div>
         <div class="timer-box" aria-live="off"><span>ЗАЛИШИЛОСЯ</span><strong id="timer">20:00</strong></div>
