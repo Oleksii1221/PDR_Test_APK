@@ -96,6 +96,37 @@ function saveCurrent(event) {
   }
 }
 
+function saveDraft() {
+  const row = rows[current];
+  const explanation = $("explanation").value.trim();
+  const pdrReferences = $("references").value.trim();
+  if (!explanation && !pdrReferences) {
+    message("Напишіть пояснення або вкажіть пункт ПДР перед збереженням чернетки.", true);
+    return;
+  }
+  saved[row.id] = {
+    ...(saved[row.id] || {}),
+    explanation,
+    pdr_references: pdrReferences,
+  };
+  persist();
+  message(`Чернетку для ${row.id} збережено. Відповідь зі скану цим не підтверджено.`);
+}
+
+function clearDraft() {
+  const row = rows[current];
+  const review = saved[row.id];
+  if (!review?.explanation && !review?.pdr_references) return;
+  if (review.checked) {
+    saved[row.id] = { ...review, explanation: "", pdr_references: "" };
+  } else {
+    delete saved[row.id];
+  }
+  persist();
+  render();
+  message(`Чернетку для ${row.id} очищено.`);
+}
+
 function useHint() {
   const row = rows[current];
   const candidate = row.candidate_option ?? row.visual_candidate_option;
@@ -158,8 +189,16 @@ async function importBackup(event) {
     const known = new Map(rows.map((row) => [row.id, row]));
     for (const [id, review] of Object.entries(backup.saved)) {
       const row = known.get(id);
-      if (!row || !review || !row.options.some((option) => option.number === review.correct_option) ||
-          review.source_page !== row.source_page || !review.reviewed_by || review.checked !== true) {
+      const hasAnswer = row && row.options.some((option) => option.number === review?.correct_option);
+      const validChecked = review?.checked !== true ||
+        (hasAnswer && review.source_page === row.source_page &&
+         typeof review.reviewed_by === "string" && Boolean(review.reviewed_by.trim()));
+      if (!row || !review || typeof review !== "object" || Array.isArray(review) ||
+          (review.correct_option != null && !hasAnswer) ||
+          (review.source_page != null && review.source_page !== row.source_page) ||
+          (review.checked != null && typeof review.checked !== "boolean") ||
+          (review.explanation != null && typeof review.explanation !== "string") ||
+          (review.pdr_references != null && typeof review.pdr_references !== "string") || !validChecked) {
         throw new Error(`Некоректний запис у копії: ${id}`);
       }
     }
@@ -185,6 +224,8 @@ async function start() {
   saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
   $("reviewer").value = localStorage.getItem(`${storageKey}:reviewer`) || "";
   $("review-form").addEventListener("submit", saveCurrent);
+  $("save-draft").addEventListener("click", saveDraft);
+  $("clear-draft").addEventListener("click", clearDraft);
   $("use-hint").addEventListener("click", useHint);
   $("reviewer").addEventListener("change", persist);
   $("previous").addEventListener("click", () => { current -= 1; render(); });
@@ -192,6 +233,12 @@ async function start() {
   $("next-unreviewed").addEventListener("click", () => {
     const found = rows.findIndex((row, index) => index > current && !saved[row.id]?.checked);
     if (found < 0) message("Далі немає неперевірених питань.");
+    else { current = found; render(); }
+  });
+  $("next-unexplained").addEventListener("click", () => {
+    const found = rows.findIndex((row, index) => index > current &&
+      !(saved[row.id]?.explanation && saved[row.id]?.pdr_references));
+    if (found < 0) message("Далі немає питань без пояснення.");
     else { current = found; render(); }
   });
   $("jump-button").addEventListener("click", () => {

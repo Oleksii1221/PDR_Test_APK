@@ -23,6 +23,7 @@
       <button id="previous" type="button">← Назад</button>
       <button id="next" type="button">Далі →</button>
       <button id="next-unreviewed" type="button">Наступне неперевірене</button>
+      <button id="next-unexplained" type="button">Наступне без пояснення</button>
     </section>
     <p id="message" role="status"></p>
     <div class="columns">
@@ -54,6 +55,9 @@
           <label class="check"><input id="checked-scan" type="checkbox"> Я звірив відповідь з офіційним сканом</label>
           <label>Пояснення <textarea id="explanation" rows="5" placeholder="Своє пояснення для учня"></textarea></label>
           <label>Пункти ПДР <input id="references" placeholder="Наприклад, 1.1"></label>
+          <p class="hint">Звіряйте посилання з <a href="https://zakon.rada.gov.ua/laws/show/1306-2001-%D0%BF#Text" target="_blank" rel="noopener noreferrer">чинною редакцією ПДР</a>. Чернетку можна зберегти до перевірки відповіді.</p>
+          <button id="save-draft" type="button">Зберегти чернетку пояснення</button>
+          <button id="clear-draft" type="button">Очистити чернетку</button>
           <button class="primary" type="submit">Зберегти перевірку</button>
           <button class="primary" id="save-next" type="submit">Зберегти і далі</button>
         </form>
