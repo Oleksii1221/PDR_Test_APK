@@ -71,7 +71,7 @@ Outputs in `build/import/`:
 - `questions-report.json`: structural checks, counts, and errors.
 - `answers-ocr-candidate.json`: raw recognized table cells with page and grid coordinates. **It is not a verified answer key.**
 - `answers-mapped-candidate.json`: one proposed answer-table cell per question ID, plus OCR suggestions and uncertainty flags. It remains unverified.
-- `answers-review-worksheet.csv`: question ID, proposed answer, scan page/row/column, and uncertainty flags for human review. It cannot be passed directly to `package`.
+- `answers-review-worksheet.csv`: question ID, OCR and visual digit suggestions, scan page/row/column, and uncertainty flags for human review. It cannot be passed directly to `package`.
 
 To inspect the scan beside every question and record reviewed answers and explanations, build a **local-only** review page:
 
@@ -85,9 +85,9 @@ To inspect the scan beside every question and record reviewed answers and explan
 .\.venv\Scripts\python.exe -m http.server 8765 --directory build\review
 ```
 
-Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and the OCR suggestion. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files. Keep the review directory and backups private. Incomplete CSV exports cannot pass the package validator.
+Open `http://127.0.0.1:8765`. The page shows each question, its illustrations, nearby cells from the official answer scan, and unverified OCR and visual digit suggestions. The visual method compares the shape of an unread digit with cells recognized by OCR; neighbor agreement and image similarity are **not probabilities or proof of correctness**. The reviewer must choose the answer and explicitly confirm checking the scan. The page stores work in that browser's local storage, offers a JSON backup, and exports answer and explanation CSV files. Keep the review directory and backups private. Incomplete CSV exports cannot pass the package validator.
 
-On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2059 in-range answer digits; the other 273 have no usable OCR answer. The scan is skewed, and even in-range OCR suggestions can be wrong or assigned to the wrong cell. No released dataset or website should use this candidate as a correct answer key. A reviewer must check the scan and provide a complete reviewed CSV. Future versions must be compared against the previous reviewed version before publication.
+On the current local HSC files (order №225, 29.10.2025), the question pass found 2332 unique questions in 65 sections and rendered 1166 illustrations. The answer-table mapper places all 2332 IDs at scan coordinates and suggests 2059 in-range OCR digits; the other 273 have no usable OCR answer. The visual method adds 224 **unverified** suggestions among those 273. The scan is skewed, and either method can be wrong or assigned to the wrong cell. No released dataset or website should use these candidates as a correct answer key. A reviewer must check the scan and provide a complete reviewed CSV. Future versions must be compared against the previous reviewed version before publication.
 
 The official PDFs contain no per-question explanations. Those require a separately authored and reviewed layer linked to PDR provisions.
 

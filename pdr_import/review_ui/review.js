@@ -31,7 +31,8 @@ function render() {
   $("question-text").textContent = row.text;
   $("source-location").textContent = `PDF відповідей: сторінка ${row.source_page}, рядок ${row.source_row + 1}, колонка ${row.source_column}`;
   $("scan").src = row.scan_image;
-  $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
+  const visual = row.visual_candidate_option == null ? "немає" : `${row.visual_candidate_option} (${row.visual_neighbors_agree}/3 найближчі зразки збігаються)`;
+  $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Підказка за формою цифри: ${visual}. Це не підтверджені відповіді. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
   const options = $("options");
   options.replaceChildren();
   const answerChoices = $("answer-choices");

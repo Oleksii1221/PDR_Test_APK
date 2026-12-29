@@ -24,6 +24,7 @@ from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
 from .review import build_review_workspace
+from .visual_digits import suggest_visual_digits
 
 
 def _sha256(path: Path) -> str:
@@ -149,12 +150,22 @@ def _write_mapping(mapping: dict, output_dir: Path) -> None:
     _write_json(output_dir / "answers-mapped-candidate.json", mapping)
     with (output_dir / "answers-review-worksheet.csv").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["id", "candidate_option", "source_page", "source_row", "source_column", "flags"])
+        writer.writerow([
+            "id", "candidate_option", "visual_candidate_option", "visual_neighbors_agree",
+            "source_page", "source_row", "source_column", "flags",
+        ])
         for item in mapping["answers"]:
             writer.writerow(
-                [item["id"], item["candidate_option"] or "", item["source_page"],
+                [item["id"], item["candidate_option"] or "", item.get("visual_candidate_option") or "",
+                 item.get("visual_neighbors_agree", 0), item["source_page"],
                  item["source_row"], item["source_column"], ";".join(item["flags"])]
             )
+
+
+def _add_visual_suggestions(candidate_dir: Path, answers_pdf: Path, mapping: dict) -> dict:
+    questions = json.loads((candidate_dir / "questions-candidate.json").read_text(encoding="utf-8"))
+    ocr = json.loads((candidate_dir / "answers-ocr-candidate.json").read_text(encoding="utf-8"))
+    return suggest_visual_digits(answers_pdf, ocr, questions, mapping)
 
 
 def _write_json_atomic(path: Path, data: dict) -> None:
@@ -214,6 +225,7 @@ def prepare_current_update(
             candidate / "answers-ocr-candidate.json",
             answers_pdf,
         )
+        mapping = _add_visual_suggestions(candidate, answers_pdf, mapping)
         _write_mapping(mapping, candidate)
         if previous_version and previous_version != version:
             previous = output_root / previous_version / "candidate"
@@ -297,10 +309,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "map-answers":
             mapping = map_answers(args.questions, args.ocr, args.answers_pdf)
+            questions = json.loads(args.questions.read_text(encoding="utf-8"))
+            ocr = json.loads(args.ocr.read_text(encoding="utf-8"))
+            mapping = suggest_visual_digits(args.answers_pdf, ocr, questions, mapping)
             _write_mapping(mapping, args.out)
             print(
                 f"Mapped {mapping['question_count']} questions; "
-                f"{mapping['candidate_answer_count']} OCR answer suggestions; all require review"
+                f"{mapping['candidate_answer_count']} OCR and "
+                f"{mapping['visual_suggestion_count']} visual suggestions; all require review"
             )
             return 0
         if args.command == "review":

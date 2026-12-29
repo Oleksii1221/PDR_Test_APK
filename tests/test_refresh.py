@@ -38,6 +38,7 @@ class RefreshTests(unittest.TestCase):
                     patch("pdr_import.cli.import_questions", side_effect=questions) as extract, \
                     patch("pdr_import.cli.import_answers", side_effect=answers), \
                     patch("pdr_import.cli.map_answers", return_value={"answers": []}), \
+                    patch("pdr_import.cli._add_visual_suggestions", side_effect=lambda _c, _p, m: m), \
                     patch("pdr_import.cli.build_review_workspace", side_effect=review):
                 status, target = prepare_current_update(source, output, "https://hsc.gov.ua/test")
                 self.assertEqual(status, "prepared")
@@ -58,6 +59,7 @@ class RefreshTests(unittest.TestCase):
                     patch("pdr_import.cli.import_questions", side_effect=questions), \
                     patch("pdr_import.cli.import_answers", side_effect=answers), \
                     patch("pdr_import.cli.map_answers", return_value={"answers": []}), \
+                    patch("pdr_import.cli._add_visual_suggestions", side_effect=lambda _c, _p, m: m), \
                     patch("pdr_import.cli.build_review_workspace", side_effect=review), \
                     patch("pdr_import.cli.compare_candidates", return_value=diff) as compare:
                 status, target = prepare_current_update(source, output, "https://hsc.gov.ua/test")
