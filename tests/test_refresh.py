@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from pdr_import.cli import CANDIDATE_REVISION, prepare_current_update
+from pdr_import.review import UI_DIR
 
 
 class RefreshTests(unittest.TestCase):
@@ -33,6 +34,8 @@ class RefreshTests(unittest.TestCase):
             def review(_questions, _mapping, _ocr, _pdf, destination):
                 destination.mkdir()
                 (destination / "review-data.json").write_text("{}", encoding="utf-8")
+                for name in ("index.html", "review.js", "review.css"):
+                    (destination / name).write_bytes((UI_DIR / name).read_bytes())
 
             with patch("pdr_import.cli.fetch_current_sources", return_value=manifest), \
                     patch("pdr_import.cli.import_questions", side_effect=questions) as extract, \
@@ -45,6 +48,10 @@ class RefreshTests(unittest.TestCase):
                 self.assertTrue((target / "review/review-data.json").is_file())
                 status, _ = prepare_current_update(source, output, "https://hsc.gov.ua/test")
                 self.assertEqual(status, "unchanged")
+                (target / "review/review.js").write_text("stale UI", encoding="utf-8")
+                status, _ = prepare_current_update(source, output, "https://hsc.gov.ua/test")
+                self.assertEqual(status, "review-ui-updated")
+                self.assertEqual((target / "review/review.js").read_bytes(), (UI_DIR / "review.js").read_bytes())
                 self.assertEqual(extract.call_count, 1)
             self.assertEqual(json.loads((output / "latest-prepared.json").read_text(encoding="utf-8"))["version"], f"hsc-test-import{CANDIDATE_REVISION}")
             self.assertEqual(json.loads((target / "manifest.json").read_text(encoding="utf-8"))["source_version"], "hsc-test")

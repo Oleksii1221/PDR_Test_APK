@@ -33,6 +33,7 @@ function render() {
   $("scan").src = row.scan_image;
   const visual = row.visual_candidate_option == null ? "немає" : `${row.visual_candidate_option} (${row.visual_neighbors_agree}/3 найближчі зразки збігаються)`;
   $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Підказка за формою цифри: ${visual}. Це не підтверджені відповіді. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
+  $("use-hint").disabled = row.candidate_option == null && row.visual_candidate_option == null;
   const options = $("options");
   options.replaceChildren();
   const answerChoices = $("answer-choices");
@@ -47,6 +48,9 @@ function render() {
     radio.name = "correct-option";
     radio.value = String(option.number);
     radio.checked = review.correct_option === option.number;
+    radio.addEventListener("change", () => {
+      if (review.checked && option.number !== review.correct_option) $("checked-scan").checked = false;
+    });
     label.append(radio, document.createTextNode(String(option.number)));
     answerChoices.append(label);
   }
@@ -84,7 +88,23 @@ function saveCurrent(event) {
     pdr_references: $("references").value.trim(),
   };
   persist();
-  message(`Збережено ${row.id}.`);
+  if (event.submitter?.id === "save-next" && current < rows.length - 1) {
+    current += 1;
+    render();
+  } else {
+    message(`Збережено ${row.id}.`);
+  }
+}
+
+function useHint() {
+  const row = rows[current];
+  const candidate = row.candidate_option ?? row.visual_candidate_option;
+  const radio = [...document.querySelectorAll('input[name="correct-option"]')]
+    .find((item) => Number(item.value) === candidate);
+  if (!radio) return;
+  radio.checked = true;
+  $("checked-scan").checked = false;
+  message(`Підставлено неперевірену підказку ${candidate}. Звірте цифру зі сканом і підтвердьте вручну.`);
 }
 
 function csv(rowsToWrite) {
@@ -165,6 +185,7 @@ async function start() {
   saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
   $("reviewer").value = localStorage.getItem(`${storageKey}:reviewer`) || "";
   $("review-form").addEventListener("submit", saveCurrent);
+  $("use-hint").addEventListener("click", useHint);
   $("reviewer").addEventListener("change", persist);
   $("previous").addEventListener("click", () => { current -= 1; render(); });
   $("next").addEventListener("click", () => { current += 1; render(); });

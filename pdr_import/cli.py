@@ -22,7 +22,7 @@ from .fetch import SOURCE_PAGE, fetch_current_sources, snapshot_local_sources
 from .mapping import map_answers
 from .package import build_package
 from .questions import Question, extract_questions
-from .review import build_review_workspace
+from .review import UI_DIR, build_review_workspace
 from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
@@ -183,6 +183,25 @@ def _write_json_atomic(path: Path, data: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _sync_review_ui(review_dir: Path) -> bool:
+    """Refresh only static review controls; keep extracted scans and browser storage intact."""
+    updated = False
+    for name in ("index.html", "review.js", "review.css"):
+        source = (UI_DIR / name).read_bytes()
+        destination = review_dir / name
+        if destination.is_file() and destination.read_bytes() == source:
+            continue
+        with tempfile.NamedTemporaryFile(dir=review_dir, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(source)
+        try:
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+        updated = True
+    return updated
+
+
 def prepare_current_update(
     sources_dir: Path, output_root: Path, page_url: str, tesseract: str | None = None,
     local_questions: Path | None = None, local_answers: Path | None = None,
@@ -214,9 +233,10 @@ def prepare_current_update(
             "manifest.json", "candidate/questions-candidate.json",
             "candidate/answers-mapped-candidate.json", "review/review-data.json",
         )) and json.loads((target / "manifest.json").read_text(encoding="utf-8")) == prepared_manifest:
+            updated_ui = _sync_review_ui(target / "review")
             if previous_version != version:
                 _write_json_atomic(pointer_path, {"version": version})
-            return "unchanged", target
+            return "review-ui-updated" if updated_ui else "unchanged", target
         raise FileExistsError(f"Incomplete update destination already exists: {target}")
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pdr-update-", dir=output_root) as temporary:

@@ -45,6 +45,7 @@
         </div>
         <p class="hint">Контраст і масштаб змінюють лише вигляд скану на екрані.</p>
         <p id="ocr-hint" class="hint"></p>
+        <button id="use-hint" type="button">Підставити підказку без підтвердження</button>
         <form id="review-form">
           <fieldset>
             <legend>Правильний варіант за сканом</legend>
@@ -54,12 +55,13 @@
           <label>Пояснення <textarea id="explanation" rows="5" placeholder="Своє пояснення для учня"></textarea></label>
           <label>Пункти ПДР <input id="references" placeholder="Наприклад, 1.1"></label>
           <button class="primary" type="submit">Зберегти перевірку</button>
+          <button class="primary" id="save-next" type="submit">Зберегти і далі</button>
         </form>
       </section>
     </div>
     <section class="card exports">
       <h2>Збереження результату</h2>
-      <p>Дані зберігаються лише в цьому браузері. Регулярно зберігайте резервну копію. CSV можна передати пакувальнику після перевірки всіх питань і написання пояснень.</p>
+      <p>Дані зберігаються лише в цьому браузері. Регулярно зберігайте JSON-копію: саме її приймає пакувальник після перевірки всіх питань і написання пояснень. CSV придатні для перегляду.</p>
       <button id="export-backup" type="button">Завантажити резервну копію</button>
       <label class="file-label">Відновити копію <input id="import-backup" type="file" accept="application/json,.json"></label>
       <button id="export-answers" type="button">Завантажити відповіді CSV</button>

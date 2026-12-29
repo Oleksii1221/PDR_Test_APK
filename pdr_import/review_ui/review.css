@@ -18,6 +18,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea { 
 textarea { resize: vertical; }
 button, .file-label { border: 1px solid #9db5c8; border-radius: 6px; background: white; color: #123b5d; padding: .5rem .7rem; cursor: pointer; font-weight: 650; }
 button:hover { background: #e9f3fb; }
+button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #e09c35; outline-offset: 2px; }
 button.primary { background: #156044; color: white; border-color: #156044; margin-top: 1rem; }
 button.primary:hover { background: #0b4932; }
