@@ -36,6 +36,19 @@ def _ink(image: np.ndarray, horizontal: list[int], vertical: list[int], row: int
     return scores
 
 
+def _digit_ink(image: np.ndarray, horizontal: list[int], vertical: list[int], row: int) -> list[int]:
+    """Count ink near the right edge where table digits are printed, away from grid rules."""
+    scores: list[int] = []
+    for column in range(8):
+        left, right = vertical[column], vertical[column + 1]
+        crop = image[
+            horizontal[row] + 8 : horizontal[row + 1] - 8,
+            max(left + 6, right - 42) : right - 6,
+        ]
+        scores.append(int((crop < 200).sum()))
+    return scores
+
+
 def read_slots(answers_pdf: Path, ocr_candidate: dict) -> list[dict]:
     """Pair question/answer rows, including pairs split across PDF pages."""
     if ocr_candidate.get("status") != "unverified":
@@ -70,6 +83,7 @@ def read_slots(answers_pdf: Path, ocr_candidate: dict) -> list[dict]:
                         "row": row_index,
                         "ocr": values,
                         "ink": _ink(image, horizontal, local_lines[row_index], row_index),
+                        "digit_ink": _digit_ink(image, horizontal, local_lines[row_index], row_index),
                     }
                 )
     if len(rows) % 2:
@@ -88,13 +102,16 @@ def read_slots(answers_pdf: Path, ocr_candidate: dict) -> list[dict]:
                     "answer_ocr": answer_row["ocr"][column],
                     "question_ink": question_row["ink"][column],
                     "answer_ink": answer_row["ink"][column],
+                    "question_digit_ink": question_row["digit_ink"][column],
+                    "answer_digit_ink": answer_row["digit_ink"][column],
                 }
             )
     return slots
 
 
 def _skip_cost(slot: dict, maximum_number: int) -> float:
-    ink = max(slot["question_ink"], slot["answer_ink"])
+    ink = max(slot.get("question_digit_ink", slot["question_ink"]),
+              slot.get("answer_digit_ink", slot["answer_ink"]))
     cost = 0 if ink < 25 else 1 if ink < 50 else 3 if ink < 100 else 8
     number = slot["question_ocr"]
     if number is not None and 1 <= number <= maximum_number:
@@ -103,8 +120,8 @@ def _skip_cost(slot: dict, maximum_number: int) -> float:
 
 
 def _match_cost(question: dict, slot: dict, maximum_number: int) -> float:
-    question_ink = slot["question_ink"]
-    answer_ink = slot["answer_ink"]
+    question_ink = slot.get("question_digit_ink", slot["question_ink"])
+    answer_ink = slot.get("answer_digit_ink", slot["answer_ink"])
     cost = (4 if question_ink < 25 else 1 if question_ink < 50 else 0)
     cost += 2 if answer_ink < 25 else 0.5 if answer_ink < 50 else 0
     number = slot["question_ocr"]
@@ -184,6 +201,10 @@ def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path)
             flags.append("weak_question_ink")
         if slot["answer_ink"] < 25:
             flags.append("weak_answer_ink")
+        if slot["question_digit_ink"] < 25:
+            flags.append("weak_question_digit_ink")
+        if slot["answer_digit_ink"] < 25:
+            flags.append("weak_answer_digit_ink")
         if candidate_option is None:
             flags.append("answer_ocr_unconfirmed")
         mapped.append(
@@ -199,6 +220,8 @@ def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path)
                 "answer_ocr": slot["answer_ocr"],
                 "question_ink": slot["question_ink"],
                 "answer_ink": slot["answer_ink"],
+                "question_digit_ink": slot["question_digit_ink"],
+                "answer_digit_ink": slot["answer_digit_ink"],
                 "flags": flags,
             }
         )
@@ -212,8 +235,8 @@ def map_answers(questions_json: Path, answers_ocr_json: Path, answers_pdf: Path)
         "alignment_cost": cost,
         "candidate_answer_count": sum(item["candidate_option"] is not None for item in mapped),
         "question_number_ocr_exact_count": sum(not any(flag == "question_ocr_unconfirmed" for flag in item["flags"]) for item in mapped),
-        "assigned_weak_question_count": sum(slots[index]["question_ink"] < 25 for index in selected),
-        "skipped_inked_slot_count": sum(slots[index]["question_ink"] > 100 for index in skipped),
+        "assigned_weak_question_count": sum(slots[index]["question_digit_ink"] < 25 for index in selected),
+        "skipped_inked_slot_count": sum(slots[index]["question_digit_ink"] > 100 for index in skipped),
         "skipped_slots": [slots[index] for index in skipped],
         "answers": mapped,
     }
