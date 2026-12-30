@@ -179,6 +179,8 @@ def build_review_workspace(
                     "candidate_option": item["candidate_option"],
                     "visual_candidate_option": item.get("visual_candidate_option"),
                     "visual_neighbors_agree": item.get("visual_neighbors_agree", 0),
+                    "visual_crosscheck_option": item.get("visual_crosscheck_option"),
+                    "visual_crosscheck_neighbors_agree": item.get("visual_crosscheck_neighbors_agree", 0),
                     "flags": item["flags"],
                 })
         for name in ("index.html", "review.js", "review.css"):

@@ -29,7 +29,7 @@ from .review_carry import carry_review
 from .visual_digits import suggest_visual_digits
 
 
-CANDIDATE_REVISION = 6
+CANDIDATE_REVISION = 7
 
 
 def _sha256(path: Path) -> str:
@@ -157,12 +157,14 @@ def _write_mapping(mapping: dict, output_dir: Path) -> None:
         writer = csv.writer(stream)
         writer.writerow([
             "id", "candidate_option", "visual_candidate_option", "visual_neighbors_agree",
+            "visual_crosscheck_option", "visual_crosscheck_neighbors_agree",
             "source_page", "source_row", "source_column", "flags",
         ])
         for item in mapping["answers"]:
             writer.writerow(
                 [item["id"], item["candidate_option"] or "", item.get("visual_candidate_option") or "",
-                 item.get("visual_neighbors_agree", 0), item["source_page"],
+                 item.get("visual_neighbors_agree", 0), item.get("visual_crosscheck_option") or "",
+                 item.get("visual_crosscheck_neighbors_agree", 0), item["source_page"],
                  item["source_row"], item["source_column"], ";".join(item["flags"])]
             )
 
@@ -371,7 +373,10 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Mapped {mapping['question_count']} questions; "
                 f"{mapping['candidate_answer_count']} OCR and "
-                f"{mapping['visual_suggestion_count']} visual suggestions; all require review"
+                f"{mapping['visual_suggestion_count']} visual suggestions; "
+                f"{mapping['visual_ocr_disagreement_count']} OCR/shape disagreements and "
+                f"{mapping['ocr_without_visible_glyph_count']} OCR cells without visible glyphs; "
+                "all require review"
             )
             return 0
         if args.command == "review":

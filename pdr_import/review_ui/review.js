@@ -20,7 +20,9 @@ function updateProgress() {
   const values = Object.values(saved);
   const answered = values.filter((item) => item.checked && item.correct_option && item.reviewed_by).length;
   const explained = values.filter((item) => item.explanation && item.pdr_references).length;
-  $("progress").textContent = `Звірено ${answered}/${rows.length} · пояснено ${explained}/${rows.length}`;
+  const suspicious = rows.filter((row) => row.flags.includes("visual_ocr_disagreement") || row.flags.includes("ocr_without_visible_glyph"));
+  const pending = suspicious.filter((row) => !saved[row.id]?.checked).length;
+  $("progress").textContent = `Звірено ${answered}/${rows.length} · пояснено ${explained}/${rows.length} · розбіжностей OCR до звірки ${pending}`;
 }
 
 function render() {
@@ -32,7 +34,10 @@ function render() {
   $("source-location").textContent = `PDF відповідей: сторінка ${row.source_page}, рядок ${row.source_row + 1}, колонка ${row.source_column}`;
   $("scan").src = row.scan_image;
   const visual = row.visual_candidate_option == null ? "немає" : `${row.visual_candidate_option} (${row.visual_neighbors_agree}/3 найближчі зразки збігаються)`;
-  $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Підказка за формою цифри: ${visual}. Це не підтверджені відповіді. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
+  const crosscheck = row.visual_crosscheck_option == null ? "немає" : `${row.visual_crosscheck_option} (${row.visual_crosscheck_neighbors_agree}/5 найближчих зразків)`;
+  const warning = row.flags.includes("visual_ocr_disagreement") ? " Увага: OCR і форма цифри не збігаються." :
+    row.flags.includes("ocr_without_visible_glyph") ? " Увага: OCR показує цифру, але у відповідній ділянці скану її не знайдено." : "";
+  $("ocr-hint").textContent = `Підказка OCR: ${row.candidate_option ?? "не розпізнано"}. Підказка за формою цифри для порожнього OCR: ${visual}. Перехресна перевірка OCR: ${crosscheck}.${warning} Це не підтверджені відповіді. Ознаки невизначеності: ${row.flags.join(", ") || "немає"}.`;
   $("use-hint").disabled = row.candidate_option == null && row.visual_candidate_option == null;
   const options = $("options");
   options.replaceChildren();
@@ -234,6 +239,12 @@ async function start() {
     const found = rows.findIndex((row, index) => index > current && !saved[row.id]?.checked);
     if (found < 0) message("Далі немає неперевірених питань.");
     else { current = found; render(); }
+  });
+  $("next-suspicious").addEventListener("click", () => {
+    const flagged = (row) => row.flags.includes("visual_ocr_disagreement") || row.flags.includes("ocr_without_visible_glyph");
+    const found = rows.findIndex((row, index) => index > current && flagged(row) && !saved[row.id]?.checked);
+    if (found >= 0) { current = found; render(); }
+    else message("Далі немає неперевірених розбіжностей OCR.");
   });
   $("next-unexplained").addEventListener("click", () => {
     const found = rows.findIndex((row, index) => index > current &&

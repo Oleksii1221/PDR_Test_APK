@@ -79,6 +79,38 @@ def suggest_visual_digits(
         item["visual_candidate_option"] = None
         item["visual_neighbors_agree"] = 0
         item["visual_similarity_mse"] = None
+        item["visual_crosscheck_option"] = None
+        item["visual_crosscheck_neighbors_agree"] = 0
+        item["visual_crosscheck_similarity_mse"] = None
+    for index, item in enumerate(mapped):
+        if item["candidate_option"] is not None and features[index] is None:
+            result["answers"][index]["flags"].append("ocr_without_visible_glyph")
+    if len(known) > 1:
+        # Leave each recognized cell out of its own nearest-neighbor search.
+        # This can reveal a confident OCR misread without treating the shape
+        # classifier as an approved answer key.
+        train = np.stack([features[index] for index in known])
+        distances = (
+            (train * train).sum(axis=1)[:, None]
+            + (train * train).sum(axis=1)[None, :]
+            - 2 * train @ train.T
+        )
+        np.fill_diagonal(distances, np.inf)
+        neighbor_count = min(5, len(known) - 1)
+        nearest = np.argpartition(distances, neighbor_count - 1, axis=1)[:, :neighbor_count]
+        nearest_distances = np.take_along_axis(distances, nearest, axis=1)
+        nearest = np.take_along_axis(nearest, np.argsort(nearest_distances, axis=1), axis=1)
+        for row, index in enumerate(known):
+            labels = [mapped[known[position]]["candidate_option"] for position in nearest[row]]
+            choice = max(set(labels), key=lambda value: (labels.count(value), -labels.index(value)))
+            item = result["answers"][index]
+            item["visual_crosscheck_option"] = choice
+            item["visual_crosscheck_neighbors_agree"] = labels.count(choice)
+            item["visual_crosscheck_similarity_mse"] = round(
+                max(0.0, float(distances[row, nearest[row, 0]])) / 768, 6
+            )
+            if choice != item["candidate_option"]:
+                item["flags"].append("visual_ocr_disagreement")
     if known and missing:
         train = np.stack([features[index] for index in known])
         query = np.stack([features[index] for index in missing])
@@ -103,5 +135,11 @@ def suggest_visual_digits(
                 item["flags"].append("visual_suggestion_only")
     result["visual_suggestion_count"] = sum(
         item["visual_candidate_option"] is not None for item in result["answers"]
+    )
+    result["visual_ocr_disagreement_count"] = sum(
+        "visual_ocr_disagreement" in item["flags"] for item in result["answers"]
+    )
+    result["ocr_without_visible_glyph_count"] = sum(
+        "ocr_without_visible_glyph" in item["flags"] for item in result["answers"]
     )
     return result
