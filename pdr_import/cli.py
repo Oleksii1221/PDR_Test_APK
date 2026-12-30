@@ -18,6 +18,7 @@ import pypdfium2 as pdfium
 
 from .answers import extract_answer_tables
 from .diff import compare_candidates
+from .explanation_csv import export_explanation_csv, merge_explanation_csv
 from .fetch import SOURCE_PAGE, fetch_current_sources, snapshot_local_sources
 from .mapping import map_answers
 from .package import build_package
@@ -313,6 +314,20 @@ def main(argv: list[str] | None = None) -> int:
     carry_parser.add_argument("--old-backup", type=Path, required=True)
     carry_parser.add_argument("--new-review", type=Path, required=True)
     carry_parser.add_argument("--out", type=Path, required=True)
+    export_explanations_parser = subparsers.add_parser(
+        "export-explanations", help="Export a version-bound CSV of all explanation drafts"
+    )
+    export_explanations_parser.add_argument("--review", type=Path, required=True)
+    export_explanations_parser.add_argument("--backup", type=Path, required=True)
+    export_explanations_parser.add_argument("--out", type=Path, required=True)
+    merge_explanations_parser = subparsers.add_parser(
+        "merge-explanations", help="Merge explanation CSV into a matching review backup"
+    )
+    merge_explanations_parser.add_argument("--review", type=Path, required=True)
+    merge_explanations_parser.add_argument("--backup", type=Path, required=True)
+    merge_explanations_parser.add_argument("--csv", type=Path, required=True)
+    merge_explanations_parser.add_argument("--out", type=Path, required=True)
+    merge_explanations_parser.add_argument("--replace", action="store_true")
     refresh_parser = subparsers.add_parser("refresh", help="Fetch current PDFs and prepare a review workspace")
     refresh_parser.add_argument("--sources", type=Path, default=Path("sources/official"))
     refresh_parser.add_argument("--out", type=Path, default=Path("build/updates"))
@@ -368,6 +383,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "carry-review":
             result = carry_review(args.old_review, args.old_backup, args.new_review, args.out)
             print(f"Carried {result['carried']} of {result['old_reviewed']} reviewed rows; backup at {args.out}")
+            return 0
+        if args.command == "export-explanations":
+            count = export_explanation_csv(args.review, args.backup, args.out)
+            print(f"Exported {count} explanation rows to {args.out}")
+            return 0
+        if args.command == "merge-explanations":
+            count = merge_explanation_csv(args.review, args.backup, args.csv, args.out,
+                                          replace=args.replace)
+            print(f"Merged {count} explanation drafts into {args.out}; answers unchanged")
             return 0
         if args.command == "refresh":
             status, target = prepare_current_update(

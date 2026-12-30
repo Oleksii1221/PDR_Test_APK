@@ -91,6 +91,20 @@ On the current local HSC files (order №225, 29.10.2025), the question pass fou
 
 The official PDFs contain no per-question explanations. [Green Way's editorial policy](https://green-way.com.ua/uk/test-pdd/editorial-policy) says its experts write and review its explanations using legislation, official resolutions, and HSC releases. Their texts are a separate editorial layer, not a downloadable official HSC explanation key. Our explanations require original writing and review linked to current PDR provisions.
 
+For bulk drafting, export every question to a CSV after saving a JSON review backup. The CSV includes the question, choices, any checked answer, and a fingerprint of the exact question text, choices, and illustrations. Fill `explanation` and `pdr_references` together, then merge the CSV into a **new** JSON backup and import it in the review page. The merge does not confirm answers. It rejects a changed question, a different answer-cell mapping, duplicate IDs, or an attempt to silently replace an existing draft; use `--replace` only for an intentional revision. Keep the CSV and backups outside Git.
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli export-explanations `
+  --review build\local-updates\<version>\review `
+  --backup sources\pdr-review-backup.json `
+  --out sources\explanation-drafts.csv
+.\.venv\Scripts\python.exe -m pdr_import.cli merge-explanations `
+  --review build\local-updates\<version>\review `
+  --backup sources\pdr-review-backup.json `
+  --csv sources\explanation-drafts.csv `
+  --out sources\pdr-review-with-drafts.json
+```
+
 ## Compare a separate answer reading
 
 If a separately obtained answer dataset is available, compare it with our scan suggestions to prioritize manual review. The optional input shown below uses `questions.json` with `section`, `number`, and `correctNumber` fields. Keep any third-party data outside Git and check its terms before use.
