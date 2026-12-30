@@ -298,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     package_parser.add_argument("--questions-pdf", type=Path, required=True)
     package_parser.add_argument("--answers-pdf", type=Path, required=True)
     package_parser.add_argument("--review-backup", type=Path, required=True)
+    package_parser.add_argument("--ids-file", type=Path, help="JSON array of reviewed IDs for a small sample package")
     package_parser.add_argument("--out", type=Path, required=True)
     map_parser = subparsers.add_parser("map-answers", help="Map scanned answer cells to question IDs for review")
     map_parser.add_argument("--questions", type=Path, required=True)
@@ -361,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.answers_pdf,
                 args.review_backup,
                 args.out,
+                json.loads(args.ids_file.read_text(encoding="utf-8")) if args.ids_file else None,
             )
             print(f"Built reviewed package {package['dataset_version']} with {package['question_count']} questions")
             return 0

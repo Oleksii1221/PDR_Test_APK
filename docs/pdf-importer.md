@@ -147,3 +147,20 @@ The raw OCR file is never accepted as an answer key. Complete the local review p
 ```
 
 The command requires complete, unique question IDs, a correct option within each question's choices, an answer-source page matching the mapped cell, explicit scan confirmation, a reviewer, an explanation, a PDR reference, and separate explanation approval with a named reviewer. It verifies both PDF hashes and the answer-cell mapping, copies illustrations, and writes `dataset.json` only after validation. It refuses to overwrite an existing package. Its `reviewed_package` status means the supplied backup passed structural checks; the program cannot confirm that a reviewer read the scan or that an explanation is legally accurate. Keep review backups outside the public repository until their contents have been checked and publication rights are resolved.
+
+## Small real-question prototype
+
+For a local end-to-end demonstration, `package --ids-file` accepts a JSON array of selected IDs instead of requiring reviewed content for all 2332 questions. Every selected answer and explanation must still pass the same source-hash and review checks. The current workspace contains a source-bound, ignored 20-question review backup at `sources/hsc-2025-10-29-225/sample-ticket-reviewed-20.json`; its original explanations are in the same ignored directory. The committed `examples/sample-ticket-225-ids.json` selects 10 rules, 4 safety, 4 category B, and 2 first-aid questions from that backup. This sample checks the workflow and repeats the same 20 questions on every attempt; it is not a complete question bank.
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli package `
+  --candidate build\local-updates\hsc-1aa8cb2f9526-40d2db5467af-local-import7\candidate\questions-candidate.json `
+  --mapping build\local-updates\hsc-1aa8cb2f9526-40d2db5467af-local-import7\candidate\answers-mapped-candidate.json `
+  --questions-pdf sources\hsc-2025-10-29-225\questions.pdf `
+  --answers-pdf sources\hsc-2025-10-29-225\answers.pdf `
+  --review-backup sources\hsc-2025-10-29-225\sample-ticket-reviewed-20.json `
+  --ids-file examples\sample-ticket-225-ids.json `
+  --out build\packages\sample-ticket-225
+```
+
+The resulting `build/packages/sample-ticket-225/dataset.json` can be given to the website's `scripts/run-preview.ps1 -DatasetPath ...` command on the separate `site` branch. Its login is created with `pdr_web.admin` as described in the website README. On this machine the 20-question package was activated locally and exercised through the exam API: 20 answers, 20 explanations, category B topic counts, illustrations, and a completed result all worked. The official PDF contains no explanations; for new questions, write original drafts in an explanation CSV, merge them into a matching review backup, and confirm them separately before packaging.

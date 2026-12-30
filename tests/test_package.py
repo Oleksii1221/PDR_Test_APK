@@ -89,6 +89,26 @@ class PackageTests(unittest.TestCase):
         self.assertEqual((self.output / "illustrations" / "1-1.webp").read_bytes(), b"image")
         self.assertEqual(json.loads((self.output / "dataset.json").read_text())["status"], "reviewed_package")
 
+    def test_builds_selected_sample_without_copying_other_rows(self):
+        with patch("pdr_import.package.pdfium.PdfDocument", return_value=_Pdf()):
+            package = build_package(
+                self.candidate, self.mapping_path, self.questions_pdf, self.answers_pdf,
+                self.review_backup, self.output, selected_ids=["1:2"],
+            )
+        self.assertEqual([row["id"] for row in package["questions"]], ["1:2"])
+        self.assertFalse((self.output / "illustrations" / "1-1.webp").exists())
+
+    def test_selected_sample_still_requires_its_review(self):
+        del self.backup["saved"]["1:2"]
+        self._write_reviews()
+        with patch("pdr_import.package.pdfium.PdfDocument", return_value=_Pdf()):
+            with self.assertRaisesRegex(ValueError, "Selected reviews"):
+                build_package(
+                    self.candidate, self.mapping_path, self.questions_pdf, self.answers_pdf,
+                    self.review_backup, self.output, selected_ids=["1:2"],
+                )
+        self.assertFalse(self.output.exists())
+
     def test_rejects_old_review_after_mapping_changes(self):
         self.mapping["answers"][0]["source_column"] = 4
         self._write_reviews()

@@ -53,6 +53,7 @@ def build_package(
     answers_pdf: Path,
     review_backup_json: Path,
     output_dir: Path,
+    selected_ids: list[str] | None = None,
 ) -> dict:
     """Validate all rows and create a complete local package atomically."""
     candidate = json.loads(candidate_json.read_text(encoding="utf-8"))
@@ -86,7 +87,20 @@ def build_package(
         or not isinstance(backup.get("saved"), dict)
     ):
         raise ValueError("Review backup does not match the answer-cell mapping and PDFs")
-    _assert_same_ids("Reviewed answers and explanations", set(by_id), set(backup["saved"]))
+    if selected_ids is None:
+        _assert_same_ids("Reviewed answers and explanations", set(by_id), set(backup["saved"]))
+        selected = set(by_id)
+    else:
+        if (not isinstance(selected_ids, list) or not selected_ids
+                or any(not isinstance(key, str) for key in selected_ids)
+                or len(set(selected_ids)) != len(selected_ids)):
+            raise ValueError("Selected question IDs must be a nonempty list without duplicates")
+        selected = set(selected_ids)
+        _assert_same_ids("Selected questions", selected, selected & set(by_id))
+        _assert_same_ids("Selected reviews", selected, selected & set(backup["saved"]))
+        unexpected = set(backup["saved"]) - set(by_id)
+        if unexpected:
+            raise ValueError(f"Review backup has unknown question IDs: {sorted(unexpected)[:3]}")
     mapped_by_id = {item["id"]: item for item in mapping["answers"]}
 
     with closing(pdfium.PdfDocument(str(answers_pdf))) as answer_document:
@@ -95,6 +109,8 @@ def build_package(
     records = []
     for question in questions:
         key = question["id"]
+        if key not in selected:
+            continue
         if key != f"{question['section']}:{question['number']}":
             raise ValueError(f"Question ID does not match section and number: {key}")
         review = backup["saved"][key]
