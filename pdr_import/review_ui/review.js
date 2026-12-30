@@ -19,10 +19,11 @@ function persist() {
 function updateProgress() {
   const values = Object.values(saved);
   const answered = values.filter((item) => item.checked && item.correct_option && item.reviewed_by).length;
-  const explained = values.filter((item) => item.explanation && item.pdr_references).length;
+  const drafted = values.filter((item) => item.explanation && item.pdr_references).length;
+  const explained = values.filter((item) => item.explanation_checked && item.explanation_reviewed_by).length;
   const suspicious = rows.filter((row) => row.flags.includes("visual_ocr_disagreement") || row.flags.includes("ocr_without_visible_glyph"));
   const pending = suspicious.filter((row) => !saved[row.id]?.checked).length;
-  $("progress").textContent = `Звірено ${answered}/${rows.length} · пояснено ${explained}/${rows.length} · розбіжностей OCR до звірки ${pending}`;
+  $("progress").textContent = `Звірено ${answered}/${rows.length} · чернеток ${drafted}/${rows.length} · пояснень перевірено ${explained}/${rows.length} · розбіжностей OCR до звірки ${pending}`;
 }
 
 function render() {
@@ -54,7 +55,10 @@ function render() {
     radio.value = String(option.number);
     radio.checked = review.correct_option === option.number;
     radio.addEventListener("change", () => {
-      if (review.checked && option.number !== review.correct_option) $("checked-scan").checked = false;
+      if (option.number !== review.correct_option) {
+        $("checked-scan").checked = false;
+        $("explanation-checked").checked = false;
+      }
     });
     label.append(radio, document.createTextNode(String(option.number)));
     answerChoices.append(label);
@@ -70,6 +74,7 @@ function render() {
   $("checked-scan").checked = Boolean(review.checked);
   $("explanation").value = review.explanation || "";
   $("references").value = review.pdr_references || "";
+  $("explanation-checked").checked = Boolean(review.explanation_checked);
   $("previous").disabled = current === 0;
   $("next").disabled = current === rows.length - 1;
   message(review.checked ? "Цю відповідь уже звірено зі сканом." : "Перевірте номер відповіді в синій рамці на скані.");
@@ -84,13 +89,22 @@ function saveCurrent(event) {
     message("Вкажіть перевіряча, правильний варіант і підтвердіть звірку зі сканом.", true);
     return;
   }
+  const explanation = $("explanation").value.trim();
+  const references = $("references").value.trim();
+  const explanationChecked = $("explanation-checked").checked;
+  if (explanationChecked && (!explanation || !references)) {
+    message("Для підтвердження пояснення заповніть текст і джерело.", true);
+    return;
+  }
   saved[row.id] = {
     correct_option: Number(selected.value),
     source_page: row.source_page,
     reviewed_by: reviewer,
     checked: true,
-    explanation: $("explanation").value.trim(),
-    pdr_references: $("references").value.trim(),
+    explanation,
+    pdr_references: references,
+    explanation_checked: explanationChecked,
+    explanation_reviewed_by: explanationChecked ? reviewer : "",
   };
   persist();
   if (event.submitter?.id === "save-next" && current < rows.length - 1) {
@@ -113,7 +127,10 @@ function saveDraft() {
     ...(saved[row.id] || {}),
     explanation,
     pdr_references: pdrReferences,
+    explanation_checked: false,
+    explanation_reviewed_by: "",
   };
+  $("explanation-checked").checked = false;
   persist();
   message(`Чернетку для ${row.id} збережено. Відповідь зі скану цим не підтверджено.`);
 }
@@ -123,7 +140,8 @@ function clearDraft() {
   const review = saved[row.id];
   if (!review?.explanation && !review?.pdr_references) return;
   if (review.checked) {
-    saved[row.id] = { ...review, explanation: "", pdr_references: "" };
+    saved[row.id] = { ...review, explanation: "", pdr_references: "",
+      explanation_checked: false, explanation_reviewed_by: "" };
   } else {
     delete saved[row.id];
   }
@@ -140,6 +158,7 @@ function useHint() {
   if (!radio) return;
   radio.checked = true;
   $("checked-scan").checked = false;
+  $("explanation-checked").checked = false;
   message(`Підставлено неперевірену підказку ${candidate}. Звірте цифру зі сканом і підтвердьте вручну.`);
 }
 
@@ -198,12 +217,19 @@ async function importBackup(event) {
       const validChecked = review?.checked !== true ||
         (hasAnswer && review.source_page === row.source_page &&
          typeof review.reviewed_by === "string" && Boolean(review.reviewed_by.trim()));
+      const validExplanation = review?.explanation_checked !== true ||
+        (typeof review.explanation === "string" && Boolean(review.explanation.trim()) &&
+         typeof review.pdr_references === "string" && Boolean(review.pdr_references.trim()) &&
+         typeof review.explanation_reviewed_by === "string" && Boolean(review.explanation_reviewed_by.trim()));
       if (!row || !review || typeof review !== "object" || Array.isArray(review) ||
           (review.correct_option != null && !hasAnswer) ||
           (review.source_page != null && review.source_page !== row.source_page) ||
           (review.checked != null && typeof review.checked !== "boolean") ||
+          (review.explanation_checked != null && typeof review.explanation_checked !== "boolean") ||
           (review.explanation != null && typeof review.explanation !== "string") ||
-          (review.pdr_references != null && typeof review.pdr_references !== "string") || !validChecked) {
+          (review.pdr_references != null && typeof review.pdr_references !== "string") ||
+          (review.explanation_reviewed_by != null && typeof review.explanation_reviewed_by !== "string") ||
+          !validChecked || !validExplanation) {
         throw new Error(`Некоректний запис у копії: ${id}`);
       }
     }
@@ -231,6 +257,9 @@ async function start() {
   $("review-form").addEventListener("submit", saveCurrent);
   $("save-draft").addEventListener("click", saveDraft);
   $("clear-draft").addEventListener("click", clearDraft);
+  for (const field of ["explanation", "references"]) {
+    $(field).addEventListener("input", () => { $("explanation-checked").checked = false; });
+  }
   $("use-hint").addEventListener("click", useHint);
   $("reviewer").addEventListener("change", persist);
   $("previous").addEventListener("click", () => { current -= 1; render(); });
@@ -248,7 +277,7 @@ async function start() {
   });
   $("next-unexplained").addEventListener("click", () => {
     const found = rows.findIndex((row, index) => index > current &&
-      !(saved[row.id]?.explanation && saved[row.id]?.pdr_references));
+      !saved[row.id]?.explanation_checked);
     if (found < 0) message("Далі немає питань без пояснення.");
     else { current = found; render(); }
   });

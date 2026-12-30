@@ -120,6 +120,10 @@ def build_package(
         if (not isinstance(review.get("explanation"), str) or not review["explanation"].strip()
                 or not isinstance(review.get("pdr_references"), str) or not review["pdr_references"].strip()):
             raise ValueError(f"Missing explanation or PDR reference for {key}")
+        if (review.get("explanation_checked") is not True
+                or not isinstance(review.get("explanation_reviewed_by"), str)
+                or not review["explanation_reviewed_by"].strip()):
+            raise ValueError(f"Explanation has not been reviewed for {key}")
         for relative in question.get("image_paths", []):
             images[relative] = _source_image(candidate_json.parent, relative)
         records.append(
@@ -135,6 +139,7 @@ def build_package(
                 "answer_reviewed_by": review["reviewed_by"].strip(),
                 "explanation": review["explanation"].strip(),
                 "pdr_references": review["pdr_references"].strip(),
+                "explanation_reviewed_by": review["explanation_reviewed_by"].strip(),
             }
         )
 

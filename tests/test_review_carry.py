@@ -63,7 +63,8 @@ class CarryReviewTests(unittest.TestCase):
             _workspace(new, "new-questions", "same-answers", [unchanged, changed_new])
             backup = root / "old-backup.json"
             review = {"correct_option": 2, "source_page": 1, "reviewed_by": "Reviewer",
-                      "checked": True, "explanation": "Own explanation", "pdr_references": "1.1"}
+                      "checked": True, "explanation": "Own explanation", "pdr_references": "1.1",
+                      "explanation_checked": True, "explanation_reviewed_by": "Editor"}
             backup.write_text(json.dumps({
                 "questions_sha256": "old-questions", "answers_sha256": "same-answers",
                 "reviewer": "Reviewer", "saved": {"1:1": review, "1:2": review},
@@ -75,10 +76,31 @@ class CarryReviewTests(unittest.TestCase):
             self.assertEqual(set(carried["saved"]), {"1:1"})
             self.assertEqual(carried["questions_sha256"], "new-questions")
             self.assertEqual(carried["saved"]["1:1"]["explanation"], "Own explanation")
+            self.assertIs(carried["saved"]["1:1"]["explanation_checked"], False)
 
             (new / "illustrations" / "1.webp").write_bytes(b"changed illustration")
             no_image_match = carry_review(old, backup, new, root / "no-image-match.json")
             self.assertEqual(no_image_match["carried"], 0)
+
+    def test_keeps_explanation_approval_for_same_question_pdf(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old, new = root / "old", root / "new"
+            _workspace(old, "same-questions", "same-answers", [_row("1:1")])
+            _workspace(new, "same-questions", "same-answers", [_row("1:1")])
+            backup = root / "backup.json"
+            backup.write_text(json.dumps({
+                "questions_sha256": "same-questions", "answers_sha256": "same-answers",
+                "saved": {"1:1": {"correct_option": 2, "source_page": 1,
+                                  "reviewed_by": "Reviewer", "checked": True,
+                                  "explanation": "Own explanation", "pdr_references": "1.1",
+                                  "explanation_checked": True, "explanation_reviewed_by": "Editor"}},
+            }), encoding="utf-8")
+            output = root / "carried.json"
+            carry_review(old, backup, new, output)
+            carried = json.loads(output.read_text(encoding="utf-8"))["saved"]["1:1"]
+            self.assertIs(carried["explanation_checked"], True)
+            self.assertEqual(carried["explanation_reviewed_by"], "Editor")
 
     def test_changed_answer_pdf_rejects_carryover(self):
         with tempfile.TemporaryDirectory() as temporary:

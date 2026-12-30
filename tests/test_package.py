@@ -61,9 +61,11 @@ class PackageTests(unittest.TestCase):
             "answer_mapping_sha256": answer_mapping_sha256(self.mapping),
             "saved": {
                 "1:1": {"correct_option": 2, "source_page": 1, "reviewed_by": "reviewer",
-                        "checked": True, "explanation": "Explanation A", "pdr_references": "1.1"},
+                        "checked": True, "explanation": "Explanation A", "pdr_references": "1.1",
+                        "explanation_checked": True, "explanation_reviewed_by": "editor"},
                 "1:2": {"correct_option": 1, "source_page": 2, "reviewed_by": "reviewer",
-                        "checked": True, "explanation": "Explanation B", "pdr_references": "2.1"},
+                        "checked": True, "explanation": "Explanation B", "pdr_references": "2.1",
+                        "explanation_checked": True, "explanation_reviewed_by": "editor"},
             },
         }
         self._write_reviews()
@@ -83,6 +85,7 @@ class PackageTests(unittest.TestCase):
         package = self._build()
         self.assertEqual(package["question_count"], 2)
         self.assertEqual(package["questions"][0]["correct_option"], 2)
+        self.assertEqual(package["questions"][0]["explanation_reviewed_by"], "editor")
         self.assertEqual((self.output / "illustrations" / "1-1.webp").read_bytes(), b"image")
         self.assertEqual(json.loads((self.output / "dataset.json").read_text())["status"], "reviewed_package")
 
@@ -117,6 +120,13 @@ class PackageTests(unittest.TestCase):
         self._write_reviews()
         with self.assertRaisesRegex(ValueError, "Missing explanation"):
             self._build()
+
+    def test_rejects_unreviewed_explanation_draft(self):
+        self.backup["saved"]["1:1"]["explanation_checked"] = False
+        self._write_reviews()
+        with self.assertRaisesRegex(ValueError, "has not been reviewed"):
+            self._build()
+        self.assertFalse(self.output.exists())
 
     def test_rejects_wrong_pdf(self):
         self.questions_pdf.write_bytes(b"%PDF-wrong")

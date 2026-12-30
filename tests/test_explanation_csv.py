@@ -81,6 +81,22 @@ class ExplanationCsvTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             export_explanation_csv(self.review, self.backup, self.root / "stale.csv")
 
+    def test_changed_draft_clears_previous_explanation_approval(self):
+        backup = json.loads(self.backup.read_text(encoding="utf-8"))
+        old = backup["saved"]["1:1"]
+        old.update({"explanation": "Old explanation", "pdr_references": "1.1",
+                    "explanation_checked": True, "explanation_reviewed_by": "Editor"})
+        self.backup.write_text(json.dumps(backup), encoding="utf-8")
+        csv_path = self.root / "explanations.csv"
+        export_explanation_csv(self.review, self.backup, csv_path)
+        self._edit_csv(csv_path)
+        output = self.root / "merged.json"
+        self.assertEqual(merge_explanation_csv(self.review, self.backup, csv_path, output,
+                                               replace=True), 1)
+        changed = json.loads(output.read_text(encoding="utf-8"))["saved"]["1:1"]
+        self.assertIs(changed["explanation_checked"], False)
+        self.assertEqual(changed["explanation_reviewed_by"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

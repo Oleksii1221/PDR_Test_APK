@@ -100,6 +100,9 @@ def merge_explanation_csv(directory: Path, backup_path: Path, csv_path: Path,
                 review.get("explanation") != explanation or review.get("pdr_references") != references
             ):
                 raise ValueError(f"Existing explanation differs; use --replace to update: {key}")
+            if review.get("explanation") != explanation or review.get("pdr_references") != references:
+                review["explanation_checked"] = False
+                review["explanation_reviewed_by"] = ""
             review["explanation"] = explanation
             review["pdr_references"] = references
             added += 1

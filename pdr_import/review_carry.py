@@ -74,6 +74,13 @@ def carry_review(old_dir: Path, old_backup: Path, new_dir: Path, output: Path) -
             or review["correct_option"] not in {option["number"] for option in old_row["options"]}
             or not isinstance(review.get("explanation", ""), str)
             or not isinstance(review.get("pdr_references", ""), str)
+            or type(review.get("explanation_checked", False)) is not bool
+            or (review.get("explanation_checked") is True and (
+                not review.get("explanation", "").strip()
+                or not review.get("pdr_references", "").strip()
+                or not isinstance(review.get("explanation_reviewed_by"), str)
+                or not review["explanation_reviewed_by"].strip()
+            ))
         ):
             raise ValueError(f"Invalid old review: {key}")
         new_row = new_rows.get(key)
@@ -90,6 +97,8 @@ def carry_review(old_dir: Path, old_backup: Path, new_dir: Path, output: Path) -
             or _image_hashes(old_dir, old_row) != _image_hashes(new_dir, new_row)
         ):
             continue
+        explanation_checked = (review.get("explanation_checked") is True
+                               and old_data["questions_sha256"] == new_data["questions_sha256"])
         copied[key] = {
             "correct_option": review["correct_option"],
             "source_page": new_row["source_page"],
@@ -97,6 +106,8 @@ def carry_review(old_dir: Path, old_backup: Path, new_dir: Path, output: Path) -
             "checked": True,
             "explanation": review.get("explanation", ""),
             "pdr_references": review.get("pdr_references", ""),
+            "explanation_checked": explanation_checked,
+            "explanation_reviewed_by": review["explanation_reviewed_by"].strip() if explanation_checked else "",
         }
 
     result = {
