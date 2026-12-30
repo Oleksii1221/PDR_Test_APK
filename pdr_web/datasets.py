@@ -47,6 +47,10 @@ def load_dataset(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
             or record["correct_option"] not in {item["number"] for item in choices}
             or not record["explanation"].strip()
             or not record["pdr_references"].strip()
+            or not isinstance(record.get("answer_reviewed_by"), str)
+            or not record["answer_reviewed_by"].strip()
+            or not isinstance(record.get("explanation_reviewed_by"), str)
+            or not record["explanation_reviewed_by"].strip()
         ):
             raise ValueError(f"Invalid reviewed question {key}")
         by_id[key] = record

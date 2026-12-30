@@ -23,7 +23,9 @@ def write_package(path: Path, version: str, correct_option: int) -> None:
             "text": f"Synthetic {version} question {index}",
             "options": [{"number": 1, "text": "One"}, {"number": 2, "text": "Two"}],
             "image_paths": [], "correct_option": correct_option,
+            "answer_reviewed_by": "synthetic-test",
             "explanation": f"Synthetic explanation {version}", "pdr_references": "test",
+            "explanation_reviewed_by": "synthetic-test",
         })
     path.write_text(json.dumps({
         "schema_version": 1, "status": "reviewed_package", "dataset_version": version,
@@ -93,6 +95,19 @@ class DatasetActivationTests(unittest.TestCase):
             data["status"] = "unverified"
             package.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Only reviewed packages"):
+                activate_package(catalog, package)
+            self.assertFalse(catalog.exists())
+
+    def test_rejects_missing_explanation_review_without_changing_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / "incoming/dataset.json"
+            catalog = root / "served/catalog.json"
+            write_package(package, "synthetic-a", 1)
+            data = json.loads(package.read_text(encoding="utf-8"))
+            data["questions"][0].pop("explanation_reviewed_by")
+            package.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Invalid reviewed question"):
                 activate_package(catalog, package)
             self.assertFalse(catalog.exists())
 

@@ -24,7 +24,7 @@ For later dataset changes without restarting the Python server, use a version ca
 $env:PDR_DATASET_PATH = "data\catalog.json"
 ```
 
-Set `PDR_DATASET_PATH` to the catalog **before starting the server**. Subsequent `activate` commands change the version used for new exams without a restart. Earlier exams keep their original question and image version, including after a server restart. `python -m pdr_web.datasets --catalog data\catalog.json list` shows installed versions; `select <version>` switches back to one of them. The command requires a structurally valid `reviewed_package` and checks its content hash when present, but it cannot prove that a person actually checked the official scan or the explanation. Keep the package private until that review and publication rights are resolved.
+Set `PDR_DATASET_PATH` to the catalog **before starting the server**. Subsequent `activate` commands change the version used for new exams without a restart. Earlier exams keep their original question and image version, including after a server restart. `python -m pdr_web.datasets --catalog data\catalog.json list` shows installed versions; `select <version>` switches back to one of them. The command requires a structurally valid `reviewed_package`, a named reviewer for every answer and explanation, and a matching content hash when present. It cannot prove that a person actually checked the official scan or the explanation. Keep the package private until that review and publication rights are resolved.
 
 Create a login and grant access from a terminal using the same database path. The generated password is printed once; pass it to the user privately and do not store it in Git:
 

@@ -37,8 +37,10 @@ class ExamTests(unittest.TestCase):
                 ],
                 "image_paths": [],
                 "correct_option": 1,
+                "answer_reviewed_by": "synthetic-test",
                 "explanation": "Synthetic test explanation",
                 "pdr_references": "1.1",
+                "explanation_reviewed_by": "synthetic-test",
             })
         self.dataset.write_text(
             json.dumps({

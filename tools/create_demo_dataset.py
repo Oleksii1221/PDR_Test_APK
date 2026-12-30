@@ -25,8 +25,10 @@ def main() -> None:
             ],
             "image_paths": [],
             "correct_option": 1,
+            "answer_reviewed_by": "synthetic-demo",
             "explanation": "Це демонстраційне пояснення. Воно не описує правила дорожнього руху.",
             "pdr_references": "демо",
+            "explanation_reviewed_by": "synthetic-demo",
         })
     destination.write_text(
         json.dumps(
