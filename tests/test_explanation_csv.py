@@ -97,6 +97,30 @@ class ExplanationCsvTests(unittest.TestCase):
         self.assertIs(changed["explanation_checked"], False)
         self.assertEqual(changed["explanation_reviewed_by"], "")
 
+    def test_pending_export_excludes_unchecked_and_approved_rows(self):
+        self.workspace["questions"].append({
+            "id": "1:2", "text": "Інше питання?",
+            "options": [{"number": 1, "text": "Так"}, {"number": 2, "text": "Ні"}],
+            "image_paths": [], "source_page": 1,
+        })
+        self.workspace["question_count"] = 2
+        (self.review / "review-data.json").write_text(json.dumps(self.workspace), encoding="utf-8")
+        output = self.root / "pending.csv"
+        self.assertEqual(export_explanation_csv(self.review, self.backup, output,
+                                                pending_reviewed_only=True), 1)
+        with output.open(encoding="utf-8-sig", newline="") as stream:
+            self.assertEqual([row["id"] for row in csv.DictReader(stream)], ["1:1"])
+
+        backup = json.loads(self.backup.read_text(encoding="utf-8"))
+        backup["saved"]["1:1"].update({
+            "explanation": "Reason", "pdr_references": "PDR 1.10",
+            "explanation_checked": True, "explanation_reviewed_by": "Editor",
+        })
+        self.backup.write_text(json.dumps(backup), encoding="utf-8")
+        self.assertEqual(export_explanation_csv(self.review, self.backup,
+                                                self.root / "empty.csv",
+                                                pending_reviewed_only=True), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

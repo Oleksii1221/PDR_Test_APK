@@ -21,9 +21,10 @@ function updateProgress() {
   const answered = values.filter((item) => item.checked && item.correct_option && item.reviewed_by).length;
   const drafted = values.filter((item) => item.explanation && item.pdr_references).length;
   const explained = values.filter((item) => item.explanation_checked && item.explanation_reviewed_by).length;
+  const reviewedPendingExplanation = values.filter((item) => item.checked && !item.explanation_checked).length;
   const suspicious = rows.filter((row) => row.flags.includes("visual_ocr_disagreement") || row.flags.includes("ocr_without_visible_glyph"));
   const pending = suspicious.filter((row) => !saved[row.id]?.checked).length;
-  $("progress").textContent = `Звірено ${answered}/${rows.length} · чернеток ${drafted}/${rows.length} · пояснень перевірено ${explained}/${rows.length} · розбіжностей OCR до звірки ${pending}`;
+  $("progress").textContent = `Звірено ${answered}/${rows.length} · чернеток ${drafted}/${rows.length} · пояснень перевірено ${explained}/${rows.length} · звірених відповідей без пояснення ${reviewedPendingExplanation} · розбіжностей OCR до звірки ${pending}`;
 }
 
 function render() {
@@ -279,6 +280,12 @@ async function start() {
     const found = rows.findIndex((row, index) => index > current &&
       !saved[row.id]?.explanation_checked);
     if (found < 0) message("Далі немає питань без пояснення.");
+    else { current = found; render(); }
+  });
+  $("next-reviewed-unexplained").addEventListener("click", () => {
+    const found = rows.findIndex((row, index) => index > current &&
+      saved[row.id]?.checked && !saved[row.id]?.explanation_checked);
+    if (found < 0) message("Далі немає звірених відповідей без перевіреного пояснення.");
     else { current = found; render(); }
   });
   $("jump-button").addEventListener("click", () => {

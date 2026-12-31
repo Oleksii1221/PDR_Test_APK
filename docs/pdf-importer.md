@@ -172,3 +172,26 @@ To repeat the end-to-end HTTP check against that package, run this from the `sit
 ```
 
 The check creates a temporary account and database, completes all 20 answers, checks all explanations and images, and verifies that the result persists after reload. A fresh local-PDF import and package produced byte-identical candidate and package files to the earlier sample; the same package was also checked in a browser through login, answering, reload, early finish, and the 20-question review. This verifies the sample workflow, not the unreviewed remainder of the bank or unattended HSC downloads.
+
+## Continue review across backups
+
+The local order №225 work has two source-matched backups: the 20-question sample and a separate set of 55 scan-checked answers. Merge them into one private backup before continuing work. The command rejects a changed PDF or answer-cell mapping and conflicting checked answers; an approved explanation takes precedence over a different unapproved draft.
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli merge-reviews `
+  --review build\skeleton-verification\hsc-1aa8cb2f9526-40d2db5467af-local-import7\review `
+  --backups sources\hsc-2025-10-29-225\sample-ticket-reviewed-20.json sources\hsc-2025-10-29-225\scan-reviewed-import7-55-5drafts-unapproved.json `
+  --out sources\hsc-2025-10-29-225\combined-reviewed-import7-71.json
+```
+
+The resulting private backup has **71 distinct scan-checked answers and 20 checked explanations**. The other 2261 answers still need scan review. Restore the merged backup in the local review page using **Відновити копію**. The page can jump to the next scan-checked question without a checked explanation. Export only those 51 rows to a source-bound CSV for drafting:
+
+```powershell
+.\.venv\Scripts\python.exe -m pdr_import.cli export-explanations `
+  --review build\skeleton-verification\hsc-1aa8cb2f9526-40d2db5467af-local-import7\review `
+  --backup sources\hsc-2025-10-29-225\combined-reviewed-import7-71.json `
+  --pending-reviewed-only `
+  --out sources\hsc-2025-10-29-225\pending-51-explanations.csv
+```
+
+Drafting does not confirm an explanation. Import the edited CSV with `merge-explanations`, then check each text and source in the review page. Keep the PDF files, merged backup, and draft CSV outside Git; the site package still accepts only rows with both checks.

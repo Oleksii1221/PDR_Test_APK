@@ -26,6 +26,7 @@ from .questions import Question, extract_questions
 from .reference_audit import compare_reference_answers
 from .review import UI_DIR, build_review_workspace
 from .review_carry import carry_review
+from .review_merge import merge_review_backups
 from .visual_digits import suggest_visual_digits
 
 
@@ -317,12 +318,22 @@ def main(argv: list[str] | None = None) -> int:
     carry_parser.add_argument("--old-backup", type=Path, required=True)
     carry_parser.add_argument("--new-review", type=Path, required=True)
     carry_parser.add_argument("--out", type=Path, required=True)
+    merge_reviews_parser = subparsers.add_parser(
+        "merge-reviews", help="Combine source-matched answer and explanation reviews"
+    )
+    merge_reviews_parser.add_argument("--review", type=Path, required=True)
+    merge_reviews_parser.add_argument("--backups", type=Path, nargs="+", required=True)
+    merge_reviews_parser.add_argument("--out", type=Path, required=True)
     export_explanations_parser = subparsers.add_parser(
         "export-explanations", help="Export a version-bound CSV of all explanation drafts"
     )
     export_explanations_parser.add_argument("--review", type=Path, required=True)
     export_explanations_parser.add_argument("--backup", type=Path, required=True)
     export_explanations_parser.add_argument("--out", type=Path, required=True)
+    export_explanations_parser.add_argument(
+        "--pending-reviewed-only", action="store_true",
+        help="Export only scan-reviewed questions lacking a checked explanation"
+    )
     merge_explanations_parser = subparsers.add_parser(
         "merge-explanations", help="Merge explanation CSV into a matching review backup"
     )
@@ -391,8 +402,17 @@ def main(argv: list[str] | None = None) -> int:
             result = carry_review(args.old_review, args.old_backup, args.new_review, args.out)
             print(f"Carried {result['carried']} of {result['old_reviewed']} reviewed rows; backup at {args.out}")
             return 0
+        if args.command == "merge-reviews":
+            result = merge_review_backups(args.review, args.backups, args.out)
+            print(
+                f"Merged {result['reviewed_answers']}/{result['question_count']} scan-reviewed answers "
+                f"and {result['reviewed_explanations']} reviewed explanations into {args.out}; "
+                f"{result['superseded_unapproved_drafts']} unapproved drafts superseded"
+            )
+            return 0
         if args.command == "export-explanations":
-            count = export_explanation_csv(args.review, args.backup, args.out)
+            count = export_explanation_csv(args.review, args.backup, args.out,
+                                           pending_reviewed_only=args.pending_reviewed_only)
             print(f"Exported {count} explanation rows to {args.out}")
             return 0
         if args.command == "merge-explanations":

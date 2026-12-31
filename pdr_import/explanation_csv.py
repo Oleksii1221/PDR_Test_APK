@@ -39,7 +39,8 @@ def _backup(directory: Path, path: Path) -> tuple[dict, dict[str, dict]]:
     return backup, rows
 
 
-def export_explanation_csv(directory: Path, backup_path: Path, output: Path) -> int:
+def export_explanation_csv(directory: Path, backup_path: Path, output: Path,
+                           *, pending_reviewed_only: bool = False) -> int:
     """Write every question with its current draft and exact-content fingerprint."""
     backup, rows = _backup(directory, backup_path)
     if output.exists():
@@ -52,8 +53,12 @@ def export_explanation_csv(directory: Path, backup_path: Path, output: Path) -> 
             temporary = Path(stream.name)
             writer = csv.DictWriter(stream, fieldnames=FIELDS)
             writer.writeheader()
+            count = 0
             for key, row in rows.items():
                 review = backup["saved"].get(key, {})
+                if pending_reviewed_only and (review.get("checked") is not True
+                                              or review.get("explanation_checked") is True):
+                    continue
                 writer.writerow({
                     "id": key,
                     "question_sha256": _fingerprint(directory, row),
@@ -63,11 +68,12 @@ def export_explanation_csv(directory: Path, backup_path: Path, output: Path) -> 
                     "explanation": review.get("explanation", ""),
                     "pdr_references": review.get("pdr_references", ""),
                 })
+                count += 1
         os.replace(temporary, output)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return len(rows)
+    return count
 
 
 def merge_explanation_csv(directory: Path, backup_path: Path, csv_path: Path,
