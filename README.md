@@ -68,3 +68,13 @@ docker compose run --rm web python -m pdr_web.admin --database /app/data/attempt
 The service listens on the host's loopback port 8000. Put an HTTPS reverse proxy in front of it for public access; cookies are secure by default. Back up `data/` regularly, especially `attempts.sqlite3` and the catalog with all referenced package versions. Stop the service with `docker compose down` (which preserves `data/`). Docker is not installed on the current development PC, so the container configuration has not been runtime-tested here.
 
 GitHub hosts this website's source in the `site` branch. GitHub Pages cannot execute this Python server; deployment needs a Python host. Access is granted manually for now; payment collection is not integrated.
+
+## Verify a real imported sample
+
+The importer on `dev` can package 20 selected, scan-reviewed questions from the local official PDFs. After building that package, run the same HTTP flow used by the browser without creating a lasting account or database:
+
+```powershell
+.\.venv\Scripts\python.exe tools\verify_real_package.py --dataset C:\path\to\sample-ticket-225\dataset.json
+```
+
+The check signs in, starts a category B exam, verifies 20 questions and a 20-minute deadline, loads every illustration, answers the shuffled choices, checks all explanations, and reloads the finished attempt. It checks the **working mechanism** with the supplied dataset; it cannot establish that every answer or explanation in the full HSC bank is correct.
