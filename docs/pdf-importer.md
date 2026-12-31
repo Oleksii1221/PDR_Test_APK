@@ -195,3 +195,5 @@ The resulting private backup has **71 distinct scan-checked answers and 20 check
 ```
 
 Drafting does not confirm an explanation. Import the edited CSV with `merge-explanations`, then check each text and source in the review page. Keep the PDF files, merged backup, and draft CSV outside Git; the site package still accepts only rows with both checks.
+
+The local scan transcription for `53:39` is 1, but its answer glyph is too faint to read confidently, and the question's technical meaning conflicts with that choice. Separate [PDR Test Center](https://pdrtest.com/question/53.39) and [ТестиПДР](https://testypdr.com/questions/49-49) pages identify choice 4. This is an unresolved discrepancy, not a correction copied into our answer key. The packager blocks `53:39` for this exact PDF pair until the official cell and source rule are resolved. A matching independent dataset alone did not catch this conflict.

@@ -98,6 +98,18 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in package["questions"]], ["1:2"])
         self.assertFalse((self.output / "illustrations" / "1-1.webp").exists())
 
+    def test_unresolved_source_bound_answer_cannot_be_packaged(self):
+        issue = {(self.questions_hash, self.answers_hash): {"1:1"}}
+        with patch.dict("pdr_import.package.UNRESOLVED_ANSWER_IDS", issue):
+            with self.assertRaisesRegex(ValueError, "Unresolved answer issue"):
+                self._build()
+            with patch("pdr_import.package.pdfium.PdfDocument", return_value=_Pdf()):
+                package = build_package(
+                    self.candidate, self.mapping_path, self.questions_pdf, self.answers_pdf,
+                    self.review_backup, self.output, selected_ids=["1:2"],
+                )
+        self.assertEqual([row["id"] for row in package["questions"]], ["1:2"])
+
     def test_selected_sample_still_requires_its_review(self):
         del self.backup["saved"]["1:2"]
         self._write_reviews()

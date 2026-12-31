@@ -16,6 +16,7 @@ import tempfile
 import pypdfium2 as pdfium
 
 from .review import answer_mapping_sha256
+from .known_issues import UNRESOLVED_ANSWER_IDS
 
 
 def _sha256(path: Path) -> str:
@@ -102,6 +103,11 @@ def build_package(
         if unexpected:
             raise ValueError(f"Review backup has unknown question IDs: {sorted(unexpected)[:3]}")
     mapped_by_id = {item["id"]: item for item in mapping["answers"]}
+    unresolved = selected & UNRESOLVED_ANSWER_IDS.get(
+        (candidate["source_sha256"], mapping["answers_sha256"]), set()
+    )
+    if unresolved:
+        raise ValueError(f"Unresolved answer issue blocks packaging: {sorted(unresolved)}")
 
     with closing(pdfium.PdfDocument(str(answers_pdf))) as answer_document:
         answer_page_count = len(answer_document)
