@@ -164,3 +164,11 @@ For a local end-to-end demonstration, `package --ids-file` accepts a JSON array 
 ```
 
 The resulting `build/packages/sample-ticket-225/dataset.json` can be given to the website's `scripts/run-preview.ps1 -DatasetPath ...` command on the separate `site` branch. Its login is created with `pdr_web.admin` as described in the website README. On this machine the 20-question package was activated locally and exercised through the exam API: 20 answers, 20 explanations, category B topic counts, illustrations, and a completed result all worked. The official PDF contains no explanations; for new questions, write original drafts in an explanation CSV, merge them into a matching review backup, and confirm them separately before packaging.
+
+To repeat the end-to-end HTTP check against that package, run this from the `site` worktree (with its `.venv` installed):
+
+```powershell
+.\.venv\Scripts\python.exe tools\verify_real_package.py --dataset C:\Users\Kico\Documents\PycharmProjects\PDR_Test_APK\build\packages\sample-ticket-225\dataset.json
+```
+
+The check creates a temporary account and database, completes all 20 answers, checks all explanations and images, and verifies that the result persists after reload. A fresh local-PDF import and package produced byte-identical candidate and package files to the earlier sample; the same package was also checked in a browser through login, answering, reload, early finish, and the 20-question review. This verifies the sample workflow, not the unreviewed remainder of the bank or unattended HSC downloads.
